@@ -1,37 +1,173 @@
 <div class="container">
   <header>
-    <img src="/logo.png" alt="Logo" class="header-logo">
-    <h1>Formularz wypożyczenia sprzętu</h1>
+    <img src="/logo.png" alt="Wypożyczalnia Kaukaz" class="header-logo">
+    <div>
+      <h1>Zarezerwuj sprzęt</h1>
+      <p>Wybierz sprzęt, ustaw termin i wyślij zgłoszenie. Rezerwację potwierdzimy w wiadomości.</p>
+    </div>
   </header>
 
   <main>
     @if (!showSuccess()) {
-      <mat-card class="intro-card">
-        <mat-card-content>
-          <p>Dzień dobry,</p>
-          <p>w celu dokonania rezerwacji sprzętu proszę wypełnić poniższy formularz - są to dane potrzebne do zawarcia umowy wypożyczenia.</p>
-          <p>Dokonanie rezerwacji oznacza zgodę na <a href="https://kaukazwypozyczalnia.pl/regulamin" target="_blank" rel="noopener noreferrer">regulamin wypożyczalni</a>.</p>
-          <p>Informacje o przetwarzaniu danych osobowych: <a href="https://kaukazwypozyczalnia.pl/polityka-prywatnosci" target="_blank" rel="noopener noreferrer">https://kaukazwypozyczalnia.pl/polityka-prywatnosci</a></p>
-          <p>Dostępny sprzęt i cennik: <a href="https://kaukazwypozyczalnia.pl/cennik" target="_blank" rel="noopener noreferrer">https://kaukazwypozyczalnia.pl/cennik</a></p>
-          <p>Grzegorz Pawłowski,<br>Wypożyczalnia Kaukaz</p>
-        </mat-card-content>
-      </mat-card>
-
-      <form [formGroup]="rentalForm" (ngSubmit)="onSubmit()" novalidate class="rental-form" [class.form-submitting]="isSubmitting()">
-        <!-- Loading Overlay -->
+      <form [formGroup]="rentalForm" (ngSubmit)="onSubmit()" novalidate class="rental-form" [attr.aria-busy]="isSubmitting()">
         @if (isSubmitting()) {
-          <div class="loading-overlay">
-            <div class="loading-spinner"></div>
+          <div class="loading-overlay" role="status">
+            <mat-spinner diameter="48"></mat-spinner>
             <p>Wysyłanie formularza...</p>
           </div>
         }
 
-        <!-- Personal Information Section -->
-        <mat-card class="section-card">
-          <mat-card-header>
-            <mat-card-title>Dane osobowe</mat-card-title>
-          </mat-card-header>
-          <mat-card-content>
+        <section class="section-card catalog" aria-labelledby="catalog-heading">
+          <h2 id="catalog-heading" #catalogHeading tabindex="-1"><span class="step" aria-hidden="true">1</span> Wybierz sprzęt</h2>
+          <p class="section-intro">
+            Dodaj sprzęt do koszyka. Ilość i uwagi możesz zmienić później.
+            <a href="https://kaukazwypozyczalnia.pl/cennik" target="_blank" rel="noopener noreferrer">Zobacz pełny cennik</a>.
+          </p>
+
+          @if (isEquipmentLoading()) {
+            <p role="status">Ładowanie katalogu sprzętu…</p>
+          } @else if (equipmentLoadFailed()) {
+            <p role="alert">Nie udało się pobrać katalogu sprzętu.</p>
+            <button mat-stroked-button type="button" class="action-button" (click)="loadEquipmentItems()">Spróbuj ponownie</button>
+          } @else if (catalog().length === 0) {
+            <p>Katalog jest pusty. Spróbuj ponownie później.</p>
+          } @else {
+            <ul class="catalog-grid" role="list">
+              @for (line of catalog(); track line.item.id) {
+                <li class="product-card" [class.product-selected]="line.quantity > 0">
+                  <div class="product-info">
+                    <h3>{{ line.item.displayName }}</h3>
+                    <span class="product-price">{{ line.item.pricePerDay }} zł / doba</span>
+                  </div>
+                  <button mat-stroked-button type="button" class="action-button add-button"
+                    [disabled]="isSubmitting()"
+                    [attr.aria-label]="'Dodaj do koszyka: ' + line.item.displayName"
+                    (click)="incrementQuantity(line.index)">
+                    Dodaj @if (line.quantity > 0) { <span class="quantity-badge" aria-hidden="true">{{ line.quantity }}</span> }
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <aside class="cart-region" aria-labelledby="cart-heading">
+          <section class="section-card cart">
+            <h2 id="cart-heading" #cartHeading tabindex="-1">Twój koszyk</h2>
+            <p class="section-intro" role="status">Liczba sztuk: {{ cartQuantity() }}</p>
+            @if (cartQuantity() === 0) {
+              <p class="empty-cart">Koszyk jest pusty. Dodaj sprzęt z katalogu, aby rozpocząć rezerwację.</p>
+            } @else {
+              <ul class="cart-list" role="list">
+                @for (line of cart(); track line.item.id) {
+                  <li class="cart-line">
+                    <h3>{{ line.item.displayName }}</h3>
+                    <div class="cart-actions">
+                      <div class="quantity-stepper" role="group" [attr.aria-label]="'Ilość: ' + line.item.displayName">
+                        <button type="button" [disabled]="isSubmitting()" [attr.aria-label]="'Zmniejsz ilość: ' + line.item.displayName"
+                          (click)="decrementQuantity(line.index, cartHeading)">−</button>
+                        <span>{{ line.quantity }}</span>
+                        <button type="button" [disabled]="isSubmitting()" [attr.aria-label]="'Zwiększ ilość: ' + line.item.displayName"
+                          (click)="incrementQuantity(line.index)">+</button>
+                      </div>
+                      <button mat-button type="button" class="action-button" [disabled]="isSubmitting()"
+                        [attr.aria-label]="'Usuń z koszyka: ' + line.item.displayName"
+                        (click)="removeFromCart(line.index, cartHeading)">Usuń</button>
+                    </div>
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-width">
+                      <mat-label>Uwagi (opcjonalnie)</mat-label>
+                      <input matInput [formControl]="equipmentArray.at(line.index).controls.notes"
+                        [attr.aria-label]="'Uwagi (opcjonalnie): ' + line.item.displayName"
+                        placeholder="np. rozmiar buta">
+                    </mat-form-field>
+                  </li>
+                }
+              </ul>
+              <div class="cart-total" aria-live="polite">
+                <span>Szacowany koszt</span>
+                @if (isPriceLoading()) {
+                  <span>Obliczamy…</span>
+                } @else if (priceResult(); as price) {
+                  <strong>{{ price.totalAmount }} zł</strong>
+                  @if (price.promoCodeApplied) {
+                    <small class="price-promo-discount">
+                      Rabat z kodu zniżkowego
+                      @if (price.promoCodeDiscountAmount !== null) {
+                        : −{{ price.promoCodeDiscountAmount }} zł
+                      }
+                    </small>
+                  }
+                } @else {
+                  <small>{{ priceUnavailable() ? 'Nie udało się obliczyć kosztu.' : 'Ustaw poprawny termin, aby zobaczyć koszt.' }}</small>
+                }
+              </div>
+              <button mat-flat-button type="button" class="action-button cart-next" [disabled]="isSubmitting()"
+                (click)="datesHeading.focus()">Przejdź do terminu</button>
+            }
+            <button mat-button type="button" class="action-button back-to-catalog" [disabled]="isSubmitting()"
+              (click)="catalogHeading.focus()">Wróć do katalogu</button>
+          </section>
+        </aside>
+
+        <section class="section-card dates" aria-labelledby="dates-heading">
+          <h2 id="dates-heading" #datesHeading tabindex="-1"><span class="step" aria-hidden="true">2</span> Ustaw termin</h2>
+          <p class="section-intro">Wybierz datę i godzinę odbioru oraz zwrotu.</p>
+          <div class="date-grid">
+            <div>
+              <h3>Odbiór</h3>
+              <div class="date-time-row">
+                <mat-form-field appearance="outline">
+                  <mat-label>Data odbioru</mat-label>
+                  <input matInput [matDatepicker]="pickupDatePicker" formControlName="pickupDate" required>
+                  <mat-datepicker-toggle matIconSuffix [for]="pickupDatePicker"></mat-datepicker-toggle>
+                  <mat-datepicker #pickupDatePicker></mat-datepicker>
+                  @if (rentalForm.get('pickupDate')?.hasError('required')) {
+                    <mat-error>Data odbioru jest wymagana</mat-error>
+                  } @else {
+                    <mat-error>Podaj poprawną datę odbioru</mat-error>
+                  }
+                </mat-form-field>
+
+                <mat-form-field appearance="outline">
+                  <mat-label>Godzina odbioru</mat-label>
+                  <input matInput [matTimepicker]="pickupTimePicker" formControlName="pickupHour" required>
+                  <mat-timepicker-toggle matIconSuffix [for]="pickupTimePicker"></mat-timepicker-toggle>
+                  <mat-timepicker #pickupTimePicker></mat-timepicker>
+                  <mat-error>Podaj poprawną godzinę odbioru</mat-error>
+                </mat-form-field>
+              </div>
+            </div>
+            <div>
+              <h3>Zwrot</h3>
+              <div class="date-time-row">
+                <mat-form-field appearance="outline">
+                  <mat-label>Data zwrotu</mat-label>
+                  <input matInput [matDatepicker]="returnDatePicker" formControlName="returnDate" required>
+                  <mat-datepicker-toggle matIconSuffix [for]="returnDatePicker"></mat-datepicker-toggle>
+                  <mat-datepicker #returnDatePicker></mat-datepicker>
+                  @if (rentalForm.get('returnDate')?.hasError('required')) {
+                    <mat-error>Data zwrotu jest wymagana</mat-error>
+                  } @else {
+                    <mat-error>Podaj poprawną datę zwrotu</mat-error>
+                  }
+                </mat-form-field>
+
+                <mat-form-field appearance="outline">
+                  <mat-label>Godzina zwrotu</mat-label>
+                  <input matInput [matTimepicker]="returnTimePicker" formControlName="returnHour" required>
+                  <mat-timepicker-toggle matIconSuffix [for]="returnTimePicker"></mat-timepicker-toggle>
+                  <mat-timepicker #returnTimePicker></mat-timepicker>
+                  <mat-error>Podaj poprawną godzinę zwrotu</mat-error>
+                </mat-form-field>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section-card checkout" aria-labelledby="checkout-heading">
+          <h2 id="checkout-heading"><span class="step" aria-hidden="true">3</span> Dane do rezerwacji</h2>
+          <p class="section-intro">Potrzebujemy tych danych do przygotowania umowy wypożyczenia.</p>
+          <div class="personal-grid">
             <div class="form-row">
               <mat-form-field appearance="outline" class="full-width">
                 <mat-label>Imię</mat-label>
@@ -94,117 +230,10 @@
                 }
               </mat-form-field>
             </div>
-          </mat-card-content>
-        </mat-card>
+          </div>
 
-        <!-- Rental Dates Section -->
-        <mat-card class="section-card">
-          <mat-card-header>
-            <mat-card-title>Termin wynajmu</mat-card-title>
-          </mat-card-header>
-          <mat-card-content>
-            <h3>Odbiór</h3>
-            <div class="date-time-row">
-              <mat-form-field appearance="outline" class="date-field">
-                <mat-label>Data odbioru</mat-label>
-                <input matInput [matDatepicker]="pickupDatePicker" formControlName="pickupDate" required>
-                <mat-datepicker-toggle matIconSuffix [for]="pickupDatePicker"></mat-datepicker-toggle>
-                <mat-datepicker #pickupDatePicker></mat-datepicker>
-                @if (rentalForm.get('pickupDate')?.hasError('required')) {
-                  <mat-error>Data odbioru jest wymagana</mat-error>
-                }
-              </mat-form-field>
-
-              <mat-form-field appearance="outline" class="time-field">
-                <mat-label>Godzina odbioru</mat-label>
-                <input matInput [matTimepicker]="pickupTimePicker" formControlName="pickupHour" required>
-                <mat-timepicker-toggle matSuffix [for]="pickupTimePicker"></mat-timepicker-toggle>
-                <mat-timepicker #pickupTimePicker></mat-timepicker>
-                @if (rentalForm.get('pickupHour')?.hasError('required')) {
-                  <mat-error>Godzina odbioru jest wymagana</mat-error>
-                }
-              </mat-form-field>
-            </div>
-
-            <h3>Zwrot</h3>
-            <div class="date-time-row">
-              <mat-form-field appearance="outline" class="date-field">
-                <mat-label>Data zwrotu</mat-label>
-                <input matInput [matDatepicker]="returnDatePicker" formControlName="returnDate" required>
-                <mat-datepicker-toggle matIconSuffix [for]="returnDatePicker"></mat-datepicker-toggle>
-                <mat-datepicker #returnDatePicker></mat-datepicker>
-                @if (rentalForm.get('returnDate')?.hasError('required')) {
-                  <mat-error>Data zwrotu jest wymagana</mat-error>
-                }
-              </mat-form-field>
-
-              <mat-form-field appearance="outline" class="time-field">
-                <mat-label>Godzina zwrotu</mat-label>
-                <input matInput [matTimepicker]="returnTimePicker" formControlName="returnHour" required>
-                <mat-timepicker-toggle matSuffix [for]="returnTimePicker"></mat-timepicker-toggle>
-                <mat-timepicker #returnTimePicker></mat-timepicker>
-                @if (rentalForm.get('returnHour')?.hasError('required')) {
-                  <mat-error>Godzina zwrotu jest wymagana</mat-error>
-                }
-              </mat-form-field>
-            </div>
-          </mat-card-content>
-        </mat-card>
-
-        <!-- Equipment Selection Section -->
-        <mat-card class="section-card">
-          <mat-card-header>
-            <mat-card-title>Wybór sprzętu</mat-card-title>
-          </mat-card-header>
-          <mat-card-content>
-            <p class="equipment-instructions">Proszę podać ilość rezerwowanego sprzętu. W uwagach można podać numer buta w przypadku rezerwacji raków lub raczków.</p>
-
-            <div class="equipment-table">
-              @if (isEquipmentLoading()) {
-                <div class="equipment-row">
-                  <div class="col-name">Ładowanie sprzętu...</div>
-                  <div class="col-quantity"></div>
-                  <div class="col-notes"></div>
-                </div>
-              } @else {
-                <div class="equipment-header">
-                  <div class="col-name">Sprzęt</div>
-                  <div class="col-quantity">Ilość</div>
-                  <div class="col-notes">Uwagi</div>
-                </div>
-
-                @for (item of settings.equipmentItems; track item.id; let i = $index) {
-                  <div class="equipment-row" formArrayName="equipment">
-                    <div class="col-name">{{ item.displayName }}</div>
-                    <div class="col-quantity" [formGroupName]="i">
-                      <div class="quantity-input-group">
-                        <mat-form-field appearance="outline" class="quantity-field">
-                          <mat-label>Ilość</mat-label>
-                          <input matInput type="number" formControlName="quantity" min="0" step="1" inputmode="numeric">
-                          @if (equipmentArray.at(i).get('quantity')?.hasError('min')) {
-                            <mat-error>Ilość nie może być ujemna</mat-error>
-                          }
-                        </mat-form-field>
-                      </div>
-                    </div>
-                    <div class="col-notes" [formGroupName]="i">
-                      <mat-form-field appearance="outline" class="notes-field">
-                        <input matInput formControlName="notes" placeholder="Uwagi">
-                      </mat-form-field>
-                    </div>
-                  </div>
-                }
-              }
-            </div>
-          </mat-card-content>
-        </mat-card>
-
-        <!-- Promo Code Section -->
-        <mat-card class="section-card">
-          <mat-card-header>
-            <mat-card-title>Kod zniżkowy</mat-card-title>
-          </mat-card-header>
-          <mat-card-content>
+          <details class="promo">
+            <summary>Masz kod zniżkowy?</summary>
             <div class="promo-code-row">
               <mat-form-field appearance="outline" class="promo-code-field" subscriptSizing="dynamic">
                 <mat-label>Kod zniżkowy</mat-label>
@@ -231,7 +260,7 @@
                   @if (isPromoCodeApplying()) {
                     <mat-spinner diameter="18"></mat-spinner>
                   } @else {
-                    Aplikuj kod
+                    Zastosuj
                   }
                 </button>
               </div>
@@ -244,91 +273,46 @@
             @if (showPromoFormatHint()) {
               <p class="promo-hint">Kod musi składać się z dokładnie 10 znaków alfanumerycznych</p>
             }
-          </mat-card-content>
-        </mat-card>
+          </details>
 
-        <!-- Price Section -->
-        @if (isPriceLoading() || priceResult()) {
-          <mat-accordion class="section-accordion">
-            <mat-expansion-panel>
-              <mat-expansion-panel-header>
-                <mat-panel-title>Koszt</mat-panel-title>
-                <mat-panel-description class="price-panel-description">
-                  @if (isPriceLoading()) {
-                    <mat-spinner diameter="20"></mat-spinner>
-                  } @else if (priceResult()) {
-                    <strong>{{ priceResult()!.totalAmount }} zł</strong>
-                  }
-                </mat-panel-description>
-              </mat-expansion-panel-header>
-
-              @if (priceResult()) {
-                <div class="price-breakdown">
-                  <p class="price-total">Koszt całkowity {{ priceResult()!.totalAmount }} zł</p>
-                  @if (priceResult()!.promoCodeApplied) {
-                    <p class="price-promo-discount">
-                      Rabat z kodu zniżkowego
-                      @if (priceResult()!.promoCodeDiscountAmount !== null) {
-                        : -{{ priceResult()!.promoCodeDiscountAmount }} zł
-                      }
-                    </p>
-                  }
-                </div>
-              }
-            </mat-expansion-panel>
-          </mat-accordion>
-        }
-
-        <!-- Feedback Message Area -->
-        @if (feedbackMessage()) {
-          <mat-card [class.success-message]="feedbackType() === 'success'" [class.error-message]="feedbackType() === 'error'" class="feedback-card">
-            <mat-card-content>
-              {{ feedbackMessage() }}
-            </mat-card-content>
-          </mat-card>
-        }
-
-        <div class="consent-row">
-          <mat-checkbox formControlName="consent">
-            <span>
-              Akceptuję <a href="https://kaukazwypozyczalnia.pl/regulamin" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">regulamin wypożyczalni</a> i <a href="https://kaukazwypozyczalnia.pl/polityka-prywatnosci" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">politykę prywatności</a>.
-            </span>
-          </mat-checkbox>
-        </div>
-
-        <!-- Submit Button -->
-        <div class="form-actions">
-          <button mat-raised-button color="primary" type="submit" [disabled]="isSubmitting() || !isConsentAccepted()">
-            {{ isSubmitting() ? 'Wysyłanie...' : 'Wyślij' }}
-          </button>
-        </div>
-      </form>
-
-      @if (isPriceLoading() || priceResult()) {
-        <div class="floating-total-bar" aria-live="polite">
-          <div class="floating-total-content">
-            <span class="floating-total-label">Koszt całkowity</span>
-            @if (isPriceLoading()) {
-              <mat-spinner class="floating-total-spinner" diameter="20"></mat-spinner>
-            } @else {
-              <span class="floating-total-value">{{ priceResult()!.totalAmount }} zł</span>
-            }
+          <div class="consent-row">
+            <mat-checkbox formControlName="consent">
+              <span>
+                Akceptuję <a href="https://kaukazwypozyczalnia.pl/regulamin" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">regulamin wypożyczalni</a> i <a href="https://kaukazwypozyczalnia.pl/polityka-prywatnosci" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">politykę prywatności</a>.
+              </span>
+            </mat-checkbox>
           </div>
-        </div>
-      }
+
+          @if (feedbackMessage()) {
+            <p class="feedback" role="alert">{{ feedbackMessage() }}</p>
+          }
+
+          <div class="form-actions">
+            <button mat-flat-button type="submit" class="action-button" [disabled]="isSubmitting() || !isConsentAccepted()">
+              {{ isSubmitting() ? 'Wysyłanie…' : 'Wyślij zgłoszenie' }}
+            </button>
+          </div>
+        </section>
+
+        @if (cartQuantity() > 0) {
+          <div class="mobile-cart-bar">
+            <button mat-flat-button type="button" class="action-button" [disabled]="isSubmitting()"
+              (click)="cartHeading.focus()">
+              <span>Koszyk · {{ cartQuantity() }} szt.</span>
+              @if (priceResult(); as price) { <span> · {{ price.totalAmount }} zł</span> }
+              @else if (isPriceLoading()) { <span> · Obliczamy…</span> }
+            </button>
+          </div>
+        }
+      </form>
     } @else {
-      <!-- Success Page -->
-      <mat-card class="success-card">
-        <mat-card-header>
-          <mat-card-title>
-            <mat-icon class="success-icon">check_circle</mat-icon>
-            Formularz wysłany pomyślnie
-          </mat-card-title>
-        </mat-card-header>
-        <mat-card-content>
-          <p>Formularz wysłany pomyślnie. Prosimy czekać na wiadomość z potwierdzeniem rezerwacji.</p>
-        </mat-card-content>
-      </mat-card>
+      <section class="success-card" role="status">
+        <h2>
+          <mat-icon class="success-icon">check_circle</mat-icon>
+          Zgłoszenie wysłane
+        </h2>
+        <p>Prosimy czekać na wiadomość z potwierdzeniem rezerwacji.</p>
+      </section>
     }
   </main>
 
