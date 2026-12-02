@@ -27,6 +27,7 @@ const EQUIPMENT_PHOTOS: Partial<Record<EquipmentCategory, string>> = {
   [EquipmentCategory.Czekan]: 'ice-axe.webp',
   [EquipmentCategory.RaczkiTurystyczne]: 'microspikes.webp',
   [EquipmentCategory.ABCLawinowe]: 'avalanche-kit.webp',
+  [EquipmentCategory.DetektorLawinowy]: 'avalanche-transceiver.webp',
   [EquipmentCategory.ZestawViaFerrata]: 'via-ferrata-kit.webp',
   [EquipmentCategory.NosidelkoTurystyczneDlaDzieci]: 'child-carrier.webp',
 };
