@@ -32,9 +32,32 @@
           } @else if (catalog().length === 0) {
             <p>Katalog jest pusty. Spróbuj ponownie później.</p>
           } @else {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-width catalog-search">
+              <mat-label>Szukaj sprzętu po nazwie</mat-label>
+              <mat-icon matPrefix>search</mat-icon>
+              <input matInput type="search" [value]="catalogQuery()" [disabled]="isSubmitting()"
+                (input)="catalogQuery.set($event.target.value)" (keydown.enter)="$event.preventDefault()">
+            </mat-form-field>
+            <p class="catalog-results" role="status">
+              @if (filteredCatalog().length > 0) {
+                Wyniki: {{ filteredCatalog().length }} z {{ catalog().length }}
+              } @else {
+                Nie znaleziono sprzętu o tej nazwie.
+              }
+            </p>
             <ul class="catalog-grid" role="list">
-              @for (line of catalog(); track line.item.id) {
+              @for (line of filteredCatalog(); track line.item.id) {
                 <li class="product-card" [class.product-selected]="line.quantity > 0">
+                  <div class="product-media">
+                    @if (line.photo; as photo) {
+                      <img [src]="'equipment/' + photo" alt="" loading="lazy" decoding="async">
+                    } @else {
+                      <div class="product-placeholder" aria-hidden="true">
+                        <mat-icon>image_not_supported</mat-icon>
+                        <span>Brak zdjęcia</span>
+                      </div>
+                    }
+                  </div>
                   <div class="product-info">
                     <h3>{{ line.item.displayName }}</h3>
                     <span class="product-price">{{ line.item.pricePerDay }} zł / doba</span>

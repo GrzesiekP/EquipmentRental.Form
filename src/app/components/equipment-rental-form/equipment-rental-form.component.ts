@@ -12,7 +12,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatCheckbox } from '@angular/material/checkbox';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Subject, catchError, finalize, map, merge, of, switchMap, timer } from 'rxjs';
-import { SettingsService } from '../../services/settings.service';
+import { EquipmentCategory, SettingsService } from '../../services/settings.service';
 import { FormSubmissionService } from '../../services/form-submission.service';
 import { RentalFormStateService } from '../../services/rental-form-state.service';
 import { PRICE_CALCULATION_SERVICE } from '../../services/price-calculation.token';
@@ -22,6 +22,19 @@ import { CalculatePriceRequest, CalculatePriceResponse } from '../../models/pric
 import { PromoCodeDetails } from '../../models/promo-code.model';
 
 const PROMO_CODE_PATTERN = /^[A-Za-z0-9]{10}$/;
+const EQUIPMENT_PHOTOS: Partial<Record<EquipmentCategory, string>> = {
+  [EquipmentCategory.RakiKoszykowe]: 'crampons.webp',
+  [EquipmentCategory.Czekan]: 'ice-axe.webp',
+  [EquipmentCategory.RaczkiTurystyczne]: 'microspikes.webp',
+  [EquipmentCategory.ABCLawinowe]: 'avalanche-kit.webp',
+  [EquipmentCategory.ZestawViaFerrata]: 'via-ferrata-kit.webp',
+  [EquipmentCategory.NosidelkoTurystyczneDlaDzieci]: 'child-carrier.webp',
+};
+
+function normalizeEquipmentName(value: string): string {
+  return value.trim().toLocaleLowerCase('pl').normalize('NFD')
+    .replace(/\p{M}/gu, '').replace(/ł/g, 'l').replace(/\s+/g, ' ');
+}
 
 @Component({
   selector: 'app-equipment-rental-form',
@@ -63,11 +76,21 @@ export class EquipmentRentalFormComponent implements OnInit {
   private priceRefresh = new Subject<void>();
   private quantities = signal<number[]>([]);
 
-  readonly catalog = computed(() => this.quantities().map((quantity, index) => ({
-    item: this.settings.equipmentItems[index],
-    index,
-    quantity,
-  })));
+  readonly catalogQuery = signal('');
+  readonly catalog = computed(() => this.quantities().map((quantity, index) => {
+    const item = this.settings.equipmentItems[index];
+    return {
+      item,
+      index,
+      quantity,
+      photo: item.category === null ? undefined : EQUIPMENT_PHOTOS[item.category],
+    };
+  }));
+  readonly filteredCatalog = computed(() => {
+    const query = normalizeEquipmentName(this.catalogQuery());
+    const catalog = this.catalog();
+    return query ? catalog.filter(({ item }) => normalizeEquipmentName(item.displayName).includes(query)) : catalog;
+  });
   readonly cart = computed(() => this.catalog().filter(line => line.quantity > 0));
   readonly cartQuantity = computed(() => this.cart().reduce((total, line) => total + line.quantity, 0));
   readonly equipmentArray = new FormArray<FormGroup<{
