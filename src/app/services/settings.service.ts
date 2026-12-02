@@ -52,7 +52,6 @@ export class SettingsService {
   private readonly equipmentSettingsStorageKey = 'equipmentSettings';
   private equipmentItemsCache: EquipmentSetting[] | null = null;
 
-  readonly webhookUrl = environment.webhookUrl;
   readonly apiUrl = environment.apiUrl;
 
   get equipmentItems(): EquipmentSetting[] {
