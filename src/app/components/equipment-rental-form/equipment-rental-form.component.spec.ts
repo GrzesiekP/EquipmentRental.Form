@@ -1,18 +1,21 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { of } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { EquipmentRentalFormComponent } from './equipment-rental-form.component';
 import { FormSubmissionService } from '../../services/form-submission.service';
 import { SettingsService, EquipmentCategory, EquipmentSetting } from '../../services/settings.service';
 import { PRICE_CALCULATION_SERVICE } from '../../services/price-calculation.token';
 import { PromoCodeService } from '../../services/promo-code.service';
 import { RentalFormStateService } from '../../services/rental-form-state.service';
+import { CalculatePriceRequest, CalculatePriceResponse } from '../../models/price-calculation.model';
 
 const RETURN_DATE_ERROR = 'Data zwrotu musi być późniejsza niż data odbioru';
 const PAST_PICKUP_ERROR = 'Data odbioru nie może być w przeszłości';
 
 const equipmentItems: EquipmentSetting[] = [
   { id: 'czekan', displayName: 'Czekan', category: EquipmentCategory.Czekan, pricePerDay: 10 },
+  { id: 'kask', displayName: 'Kask', category: EquipmentCategory.Kask, pricePerDay: 15 },
+  { id: 'lopata', displayName: 'Łopata Lawinowa', category: EquipmentCategory.LopataLawinowa, pricePerDay: 10 },
 ];
 
 interface RentalPeriod {
@@ -66,6 +69,7 @@ describe('EquipmentRentalFormComponent date validation', () => {
     component = fixture.componentInstance;
     fixture.detectChanges();
     fillRequiredPersonalFields(component);
+    component.incrementQuantity(0);
   });
 
   const validPeriods: [string, RentalPeriod][] = [
@@ -175,11 +179,17 @@ describe('EquipmentRentalFormComponent date validation', () => {
   });
 });
 
-describe('EquipmentRentalFormComponent submit button', () => {
+describe('EquipmentRentalFormComponent cart and checkout', () => {
   let component: EquipmentRentalFormComponent;
   let fixture: ReturnType<typeof TestBed.createComponent<EquipmentRentalFormComponent>>;
+  let submitForm: jasmine.Spy;
+  let calculatePrice: jasmine.Spy<(request: CalculatePriceRequest) => Subject<CalculatePriceResponse>>;
+  let priceResponse: Subject<CalculatePriceResponse>;
 
   beforeEach(async () => {
+    submitForm = jasmine.createSpy('submitForm').and.returnValue(of({}));
+    priceResponse = new Subject<CalculatePriceResponse>();
+    calculatePrice = jasmine.createSpy('calculatePrice').and.returnValue(priceResponse);
     await TestBed.configureTestingModule({
       imports: [EquipmentRentalFormComponent],
       providers: [
@@ -188,7 +198,7 @@ describe('EquipmentRentalFormComponent submit button', () => {
         {
           provide: FormSubmissionService,
           useValue: {
-            submitForm: () => of({}),
+            submitForm,
             formatSubmitDate: () => '2026-08-30 12:00:00',
             formatTime: (time: string | Date) => (typeof time === 'string' ? `${time}:00` : '16:00:00'),
           },
@@ -202,7 +212,7 @@ describe('EquipmentRentalFormComponent submit button', () => {
         },
         {
           provide: PRICE_CALCULATION_SERVICE,
-          useValue: { calculatePrice: () => of(null) },
+          useValue: { calculatePrice },
         },
         {
           provide: PromoCodeService,
@@ -236,6 +246,96 @@ describe('EquipmentRentalFormComponent submit button', () => {
     expect(submitButtonElement(fixture).disabled).toBeFalse();
     expect(component.isConsentAccepted()).toBeTrue();
   });
+
+  it('updates the visible cart and submits only the selected equipment with its notes', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const click = (label: string) => {
+      root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+      fixture.detectChanges();
+    };
+    const enterNotes = (item: string, value: string) => {
+      const input = root.querySelector<HTMLInputElement>(`input[aria-label="Uwagi (opcjonalnie): ${item}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    expect(root.querySelector('.cart-line')).toBeNull();
+
+    click('Dodaj do koszyka: Czekan');
+    click('Dodaj do koszyka: Kask');
+    click('Zwiększ ilość: Kask');
+    expect(root.querySelector('.cart-region [role="status"]')?.textContent).toContain('3');
+
+    enterNotes('Czekan', 'Usuń tę uwagę');
+    click('Zmniejsz ilość: Czekan');
+    click('Dodaj do koszyka: Czekan');
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Uwagi (opcjonalnie): Czekan"]')?.value).toBe('');
+    click('Usuń z koszyka: Czekan');
+    enterNotes('Kask', ' rozmiar M ');
+    fillRequiredPersonalFields(component);
+    fixture.detectChanges();
+    submitButtonElement(fixture).click();
+
+    expect(submitForm).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+      equipment: [{ type: 'Kask', quantity: 2, comments: 'rozmiar M' }],
+    }));
+  });
+
+  it('rejects a reservation with an empty cart', () => {
+    fillRequiredPersonalFields(component);
+    fixture.detectChanges();
+    submitButtonElement(fixture).click();
+
+    expect(submitForm).not.toHaveBeenCalled();
+    expect(component.feedbackMessage()).toContain('Dodaj przynajmniej jedną pozycję');
+  });
+
+  it('filters by name without case or Polish accents and keeps hidden selections in the cart', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const input = root.querySelector<HTMLInputElement>('.catalog input[type="search"]')!;
+    const search = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const visibleNames = () => Array.from(root.querySelectorAll('.product-card h3'), heading => heading.textContent);
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Dodaj do koszyka: Czekan"]')!.click();
+    search('  LOPATA  ');
+    expect(visibleNames()).toEqual(['Łopata Lawinowa']);
+    root.querySelector<HTMLButtonElement>('button[aria-label="Dodaj do koszyka: Łopata Lawinowa"]')!.click();
+
+    search('nieznany sprzęt');
+    expect(visibleNames()).toEqual([]);
+    expect(root.querySelector('.catalog-results')?.textContent).toContain('Nie znaleziono sprzętu');
+    expect(root.querySelector('.cart-list')?.textContent).toContain('Czekan');
+    expect(root.querySelector('.cart-list')?.textContent).toContain('Łopata Lawinowa');
+
+    search('');
+    expect(visibleNames()).toEqual(equipmentItems.map(item => item.displayName));
+  });
+
+  it('cancels a stale quote when dates change and requests a quote for the new dates', fakeAsync(() => {
+    component.incrementQuantity(1);
+    tick(500);
+    expect(calculatePrice.calls.mostRecent().args[0].items).toEqual([{ categoryId: 'kask', amount: 1 }]);
+
+    const latestResponse = new Subject<CalculatePriceResponse>();
+    calculatePrice.and.returnValue(latestResponse);
+    component.rentalForm.patchValue({ returnHour: hourDate(18, 30) });
+    const result = {
+      totalAmount: 30,
+      weekendDiscount: false,
+      promoCodeApplied: false,
+      promoCodeDiscountAmount: null,
+    };
+    priceResponse.next(result);
+    expect(component.priceResult()).toBeNull();
+
+    tick(500);
+    expect(calculatePrice.calls.mostRecent().args[0].endDate).toMatch(/T18:30:00$/);
+    latestResponse.next(result);
+    expect(component.priceResult()).toEqual(result);
+  }));
 });
 
 function submitButtonElement(

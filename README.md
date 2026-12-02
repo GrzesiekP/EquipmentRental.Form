@@ -6,18 +6,18 @@ A modern, responsive Angular web application for managing equipment rental reque
 
 - **Responsive Design**: Works seamlessly on desktop, tablet, and mobile devices
 - **Client Information**: Capture essential customer details (name, surname, PESEL/ID, email, phone, address)
-- **Equipment Selection**: Choose from 16 different equipment types with quantity selection and notes
+- **Equipment Catalog and Cart**: Filter equipment by name, browse product photos where available, and add equipment in one click. Edit quantities and notes in the cart and see an estimated total; a mobile shortcut keeps the cart within reach.
 - **Date Validation**: Prevents invalid rental periods (return date must be after pickup date, no past dates)
-- **Time Spinners**: Easy time selection with +/- buttons in 30-minute increments
+- **Time Pickers**: Choose pickup and return times with 30-minute options
 - **Form Validation**: Comprehensive client-side validation with helpful error messages
 - **Modern UI**: Clean interface with smooth animations and user-friendly design
 - **Success Page**: Confirmation page after successful submission
 
 ## Technologies Used
 
-- **Angular 20.3**: Latest version of Angular framework with standalone components
+- **Angular 22**: Angular framework with standalone components
 - **TypeScript**: Strongly typed programming language
-- **Angular Material**: Material Design components for UI (form fields, buttons, date/time pickers, tables, icons, cards)
+- **Angular Material**: Material Design components for UI (form fields, buttons, date/time pickers, icons)
 - **Reactive Forms**: Angular's reactive forms for form handling and validation
 - **HttpClient**: For API communication
 - **SCSS/CSS3**: Modern styling with SCSS for theming and CSS for custom styles
@@ -61,7 +61,7 @@ EquipmentRental.Form/
 
 ### Prerequisites
 
-- Node.js 20.x or later
+- Node.js 24.15.0 or later within the 24.x line (used in CI)
 - npm 10.x or later
 
 > **Important**: If you have the old deprecated `angular-cli` package installed globally, you may encounter build errors. This project uses the modern `@angular/cli` which is included in the project dependencies. Always use `npm run build` instead of running `ng build` directly.
@@ -146,49 +146,16 @@ To deploy this application, you can use various hosting platforms:
 
 ## How to Use the Form
 
-1. **Client Information**:
-   - Enter your name and surname
-   - Provide PESEL or ID number
-   - Enter your phone number
-   - Provide a valid email address
-   - Enter your address
+1. **Choose Equipment**: Browse the catalog and tap **Dodaj** to add an item. Use **+**, **−**, or **Usuń** in the cart to change quantities. Notes are optional and only shown for selected items. On a phone, use the bottom **Koszyk** button to jump to the cart.
 
-2. **Rental Period**:
-   - **Pickup Date & Time**: Select when you want to pick up the equipment
-   - **Return Date & Time**: Select when you plan to return it
-   - Use the +/- buttons to adjust time in 30-minute increments
-   - The form automatically validates that dates are valid
+2. **Set the Rental Period**: Select pickup and return dates and times. The cart updates the estimated cost when you change the selected equipment or dates.
 
-3. **Equipment Selection**:
-   - Choose from 16 available equipment types:
-     - Raki Koszykowe
-     - Czekan
-     - Raki Półautomatyczne
-     - Kijki Trekkingowe
-     - ABC Lawinowe
-     - Łopata Lawinowa
-     - Detektor Lawinowy
-     - Sonda Lawinowa
-     - Zestaw Via Ferrata
-     - Kask
-     - Lonża Via Ferrata
-     - Uprząż
-     - Stuptuty
-     - Nosidełko Turystyczne dla Dzieci
-     - Raczki Turystyczne
-     - Plecak
-   - Use the +/- buttons to adjust quantity
-   - Add notes for specific requirements (e.g., boot size for crampons)
-
-4. **Submit**:
-   - Review your information
-   - Click "Wyślij" (Submit)
-   - View the success confirmation page
+3. **Request a Reservation**: Enter your contact and identity details, apply a discount code if you have one, and accept the terms. Select **Wyślij zgłoszenie** to send the request and wait for confirmation.
 
 ## Form Validation
 
 The application includes comprehensive validation:
-- All fields are required
+- Customer details, rental dates and times, at least one piece of equipment, and consent are required
 - Email must be in valid format
 - Pickup date cannot be in the past
 - Return date must be after pickup date
