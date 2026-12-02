@@ -7,14 +7,5 @@
     },
     "changeOrigin": true,
     "logLevel": "debug"
-  },
-  "/n8n": {
-    "target": "https://zasadnyosiem.mikrus.dev",
-    "secure": true,
-    "pathRewrite": {
-      "^/n8n": ""
-    },
-    "changeOrigin": true,
-    "logLevel": "debug"
   }
 }
