@@ -72,7 +72,7 @@ EquipmentRental.Form/
 
 ### Prerequisites
 
-- Node.js 20.x or later
+- Node.js 22.22.3 or later (22.x), or 24.15.0 or later
 - npm 10.x or later
 
 > **Important**: If you have the old deprecated `angular-cli` package installed globally, you may encounter build errors. This project uses the modern `@angular/cli` which is included in the project dependencies. Always use `npm run build` instead of running `ng build` directly.
