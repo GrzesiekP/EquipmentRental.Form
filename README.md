@@ -6,7 +6,7 @@ A modern, responsive Angular web application for managing equipment rental reque
 
 - **Responsive Design**: Works seamlessly on desktop, tablet, and mobile devices
 - **Client Information**: Capture essential customer details (name, surname, PESEL/ID, email, phone, address)
-- **Equipment Catalog and Cart**: Add equipment in one click, edit quantities and notes in the cart, and see an estimated total; a mobile shortcut keeps the cart within reach
+- **Equipment Catalog and Cart**: Filter equipment by name, browse product photos where available, and add equipment in one click. Edit quantities and notes in the cart and see an estimated total; a mobile shortcut keeps the cart within reach.
 - **Date Validation**: Prevents invalid rental periods (return date must be after pickup date, no past dates)
 - **Time Pickers**: Choose pickup and return times with 30-minute options
 - **Form Validation**: Comprehensive client-side validation with helpful error messages

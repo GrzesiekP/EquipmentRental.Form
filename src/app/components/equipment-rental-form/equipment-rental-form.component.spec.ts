@@ -15,6 +15,7 @@ const PAST_PICKUP_ERROR = 'Data odbioru nie może być w przeszłości';
 const equipmentItems: EquipmentSetting[] = [
   { id: 'czekan', displayName: 'Czekan', category: EquipmentCategory.Czekan, pricePerDay: 10 },
   { id: 'kask', displayName: 'Kask', category: EquipmentCategory.Kask, pricePerDay: 15 },
+  { id: 'lopata', displayName: 'Łopata Lawinowa', category: EquipmentCategory.LopataLawinowa, pricePerDay: 10 },
 ];
 
 interface RentalPeriod {
@@ -286,6 +287,31 @@ describe('EquipmentRentalFormComponent cart and checkout', () => {
 
     expect(submitForm).not.toHaveBeenCalled();
     expect(component.feedbackMessage()).toContain('Dodaj przynajmniej jedną pozycję');
+  });
+
+  it('filters by name without case or Polish accents and keeps hidden selections in the cart', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const input = root.querySelector<HTMLInputElement>('.catalog input[type="search"]')!;
+    const search = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const visibleNames = () => Array.from(root.querySelectorAll('.product-card h3'), heading => heading.textContent);
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Dodaj do koszyka: Czekan"]')!.click();
+    search('  LOPATA  ');
+    expect(visibleNames()).toEqual(['Łopata Lawinowa']);
+    root.querySelector<HTMLButtonElement>('button[aria-label="Dodaj do koszyka: Łopata Lawinowa"]')!.click();
+
+    search('nieznany sprzęt');
+    expect(visibleNames()).toEqual([]);
+    expect(root.querySelector('.catalog-results')?.textContent).toContain('Nie znaleziono sprzętu');
+    expect(root.querySelector('.cart-list')?.textContent).toContain('Czekan');
+    expect(root.querySelector('.cart-list')?.textContent).toContain('Łopata Lawinowa');
+
+    search('');
+    expect(visibleNames()).toEqual(equipmentItems.map(item => item.displayName));
   });
 
   it('cancels a stale quote when dates change and requests a quote for the new dates', fakeAsync(() => {
