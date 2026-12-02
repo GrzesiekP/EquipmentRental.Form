@@ -15,7 +15,7 @@ A modern, responsive Angular web application for managing equipment rental reque
 
 ## Technologies Used
 
-- **Angular 20.3**: Latest version of Angular framework with standalone components
+- **Angular 22**: Angular framework with standalone components
 - **TypeScript**: Strongly typed programming language
 - **Angular Material**: Material Design components for UI (form fields, buttons, date/time pickers, icons)
 - **Reactive Forms**: Angular's reactive forms for form handling and validation
@@ -61,7 +61,7 @@ EquipmentRental.Form/
 
 ### Prerequisites
 
-- Node.js 20.x or later
+- Node.js 24.15.0 or later within the 24.x line (used in CI)
 - npm 10.x or later
 
 > **Important**: If you have the old deprecated `angular-cli` package installed globally, you may encounter build errors. This project uses the modern `@angular/cli` which is included in the project dependencies. Always use `npm run build` instead of running `ng build` directly.
