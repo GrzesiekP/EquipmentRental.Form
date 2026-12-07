@@ -1,0 +1,61 @@
+<div class="verification-container">
+  <header>
+    <img src="/logo.png" alt="Logo" class="header-logo">
+    <h1>Potwierdzenie rezerwacji</h1>
+  </header>
+
+  @if (submissionId()) {
+    <mat-card>
+      <mat-card-content>
+        <h2>Rezerwacja została przyjęta</h2>
+        <p>Numer zgłoszenia: <strong>{{ submissionId() }}</strong></p>
+        <button mat-raised-button type="button" (click)="router.navigate(['/'])">Złóż kolejną rezerwację</button>
+      </mat-card-content>
+    </mat-card>
+  } @else if (draft(); as current) {
+    <mat-card>
+      <mat-card-content>
+        <p>Kod potwierdzający wysłaliśmy na <strong>{{ current.payload.email }}</strong>.
+          Rezerwacja zostanie przyjęta dopiero po wpisaniu kodu i zakończeniu wysyłki.</p>
+        <p>Kod ważny do: {{ current.challenge.codeExpiresAtUtc | date:'short' }}.
+          Maksymalna liczba prób: {{ current.policy.maxAttempts }}.</p>
+        <p>Szkic ważny do: {{ current.challenge.draftExpiresAtUtc | date:'short' }}.</p>
+        <p><strong>Koszt całkowity według API: {{ current.payload.visibleTotalPrice }} zł</strong></p>
+        @if (current.payload.visibleStartExtraFee || current.payload.visibleEndExtraFee) {
+          <p>Dodatkowe opłaty: odbiór {{ current.payload.visibleStartExtraFee ?? 0 }} zł,
+            zwrot {{ current.payload.visibleEndExtraFee ?? 0 }} zł.</p>
+        }
+        @if (info()) { <p class="info" role="status">{{ info() }}</p> }
+        @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+
+        @if (priceChanged()) {
+          <button mat-raised-button type="button" [disabled]="busy()" (click)="submit()">
+            Akceptuję nową kwotę i wysyłam rezerwację
+          </button>
+        } @else if (verified()) {
+          <button mat-raised-button type="button" [disabled]="busy()" (click)="submit()">
+            {{ busy() ? 'Przetwarzanie…' : 'Ponów wysłanie rezerwacji' }}
+          </button>
+        } @else {
+          <form (ngSubmit)="verify()">
+            <mat-form-field appearance="outline">
+              <mat-label>Ośmiocyfrowy kod z e-maila</mat-label>
+              <input matInput [formControl]="code" autocomplete="one-time-code"
+                inputmode="numeric" pattern="[0-9]*" maxlength="8" required>
+              @if (code.touched && code.invalid) {
+                <mat-error>Wpisz 8 cyfr.</mat-error>
+              }
+            </mat-form-field>
+            <button mat-raised-button type="submit" [disabled]="busy() || code.invalid">
+              {{ busy() ? 'Przetwarzanie…' : 'Potwierdź i wyślij rezerwację' }}
+            </button>
+          </form>
+        }
+        <div class="actions">
+          <button mat-stroked-button type="button" [disabled]="busy()" (click)="resend()">Wyślij nowy kod</button>
+          <button mat-button type="button" [disabled]="busy()" (click)="cancel()">Anuluj i wypełnij od nowa</button>
+        </div>
+      </mat-card-content>
+    </mat-card>
+  }
+</div>

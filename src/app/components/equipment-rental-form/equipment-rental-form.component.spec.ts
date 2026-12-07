@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { of } from 'rxjs';
+import { provideRouter, Router } from '@angular/router';
 import { EquipmentRentalFormComponent } from './equipment-rental-form.component';
-import { FormSubmissionService } from '../../services/form-submission.service';
+import { ReservationOtpService } from '../../services/reservation-otp.service';
+import { ReservationDraftService } from '../../services/reservation-draft.service';
 import { SettingsService, EquipmentCategory, EquipmentSetting } from '../../services/settings.service';
 import { PRICE_CALCULATION_SERVICE } from '../../services/price-calculation.token';
 import { PromoCodeService } from '../../services/promo-code.service';
@@ -24,24 +26,32 @@ interface RentalPeriod {
 
 describe('EquipmentRentalFormComponent date validation', () => {
   let component: EquipmentRentalFormComponent;
-  let formSubmissionServiceMock: jasmine.SpyObj<FormSubmissionService>;
+  let otpMock: jasmine.SpyObj<ReservationOtpService>;
+  let draftsMock: jasmine.SpyObj<ReservationDraftService>;
 
   beforeEach(async () => {
-    formSubmissionServiceMock = jasmine.createSpyObj<FormSubmissionService>(
-      'FormSubmissionService',
-      ['submitForm', 'formatSubmitDate', 'formatTime'],
-    );
-    formSubmissionServiceMock.submitForm.and.returnValue(of({}));
-    formSubmissionServiceMock.formatSubmitDate.and.returnValue('2026-08-30 12:00:00');
-    formSubmissionServiceMock.formatTime.and.callFake((time: string | Date) =>
-      typeof time === 'string' ? `${time}:00` : '16:00:00',
-    );
+    localStorage.removeItem('equipmentRental.pendingReservation.v1');
+    otpMock = jasmine.createSpyObj<ReservationOtpService>('ReservationOtpService', ['policy', 'quote', 'request']);
+    otpMock.policy.and.returnValue(of({
+      codeLifetimeSeconds: 600, draftLifetimeSeconds: 1800, ticketLifetimeSeconds: 1800,
+      resendCooldownSeconds: 60, maxAttempts: 5, maxSendsPerWindow: 6,
+      sendWindowSeconds: 3600, ipRequestsPerWindow: 120, ipWindowSeconds: 60, policyCacheSeconds: 60,
+    }));
+    otpMock.quote.and.returnValue(of({ totalAmount: 100, startExtraFee: null, endExtraFee: null }));
+    otpMock.request.and.returnValue(of({
+      challenge: 'test-challenge', codeExpiresAtUtc: new Date(Date.now() + 600000).toISOString(),
+      draftExpiresAtUtc: new Date(Date.now() + 1800000).toISOString(),
+    }));
+    draftsMock = jasmine.createSpyObj<ReservationDraftService>('ReservationDraftService', ['read', 'save']);
+    draftsMock.read.and.returnValue(null);
 
     await TestBed.configureTestingModule({
       imports: [EquipmentRentalFormComponent],
       providers: [
         RentalFormStateService,
-        { provide: FormSubmissionService, useValue: formSubmissionServiceMock },
+        provideRouter([]),
+        { provide: ReservationOtpService, useValue: otpMock },
+        { provide: ReservationDraftService, useValue: draftsMock },
         {
           provide: SettingsService,
           useValue: {
@@ -64,8 +74,10 @@ describe('EquipmentRentalFormComponent date validation', () => {
 
     const fixture = TestBed.createComponent(EquipmentRentalFormComponent);
     component = fixture.componentInstance;
+    spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture.detectChanges();
     fillRequiredPersonalFields(component);
+    component.equipmentArray.at(0).get('quantity')!.setValue(1);
   });
 
   const validPeriods: [string, RentalPeriod][] = [
@@ -88,7 +100,7 @@ describe('EquipmentRentalFormComponent date validation', () => {
   ];
 
   validPeriods.forEach(([condition, period]) => {
-    it(`onSubmit_SubmitsForm_WhenReturnDateTimeIsAfterPickupDateTime and ${condition}`, () => {
+    it(`onSubmit_StartsEmailVerification_WhenReturnDateTimeIsAfterPickupDateTime and ${condition}`, () => {
       // Arrange
       setRentalPeriod(component, period);
 
@@ -96,9 +108,10 @@ describe('EquipmentRentalFormComponent date validation', () => {
       component.onSubmit();
 
       // Assert
-      expect(formSubmissionServiceMock.submitForm).toHaveBeenCalledTimes(1);
+      expect(otpMock.request).toHaveBeenCalledTimes(1);
+      expect(draftsMock.save).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/potwierdzenie']);
       expect(component.feedbackMessage()).toBe('');
-      expect(component.showSuccess()).toBeTrue();
     });
   });
 
@@ -130,11 +143,16 @@ describe('EquipmentRentalFormComponent date validation', () => {
       component.onSubmit();
 
       // Assert
-      expect(formSubmissionServiceMock.submitForm).not.toHaveBeenCalled();
+      expect(otpMock.request).not.toHaveBeenCalled();
       expect(component.feedbackMessage()).toBe(RETURN_DATE_ERROR);
       expect(component.feedbackType()).toBe('error');
-      expect(component.showSuccess()).toBeFalse();
     });
+  });
+
+  it('redirects an unfinished local draft to the code screen', () => {
+    draftsMock.read.and.returnValue({ version: 1 } as ReturnType<ReservationDraftService['read']>);
+    component.ngOnInit();
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/potwierdzenie']);
   });
 
   it('onSubmit_DoesNotSubmit_WhenConsentIsNotSelected', () => {
@@ -151,8 +169,7 @@ describe('EquipmentRentalFormComponent date validation', () => {
     component.onSubmit();
 
     // Assert
-    expect(formSubmissionServiceMock.submitForm).not.toHaveBeenCalled();
-    expect(component.showSuccess()).toBeFalse();
+    expect(otpMock.request).not.toHaveBeenCalled();
     expect(component.isConsentAccepted()).toBeFalse();
   });
 
@@ -169,9 +186,8 @@ describe('EquipmentRentalFormComponent date validation', () => {
     component.onSubmit();
 
     // Assert
-    expect(formSubmissionServiceMock.submitForm).not.toHaveBeenCalled();
+    expect(otpMock.request).not.toHaveBeenCalled();
     expect(component.feedbackMessage()).toBe(PAST_PICKUP_ERROR);
-    expect(component.showSuccess()).toBeFalse();
   });
 });
 
@@ -184,15 +200,15 @@ describe('EquipmentRentalFormComponent submit button', () => {
       imports: [EquipmentRentalFormComponent],
       providers: [
         provideNoopAnimations(),
+        provideRouter([]),
         RentalFormStateService,
         {
-          provide: FormSubmissionService,
+          provide: ReservationDraftService,
           useValue: {
-            submitForm: () => of({}),
-            formatSubmitDate: () => '2026-08-30 12:00:00',
-            formatTime: (time: string | Date) => (typeof time === 'string' ? `${time}:00` : '16:00:00'),
+            read: () => null,
           },
         },
+        { provide: ReservationOtpService, useValue: { policy: () => of({}) } },
         {
           provide: SettingsService,
           useValue: {

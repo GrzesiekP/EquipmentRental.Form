@@ -1,0 +1,8 @@
+.verification-container { max-width: 720px; margin: 0 auto; padding: 24px; }
+header { text-align: center; margin-bottom: 24px; }
+.header-logo { max-width: 160px; }
+mat-card-content { padding: 24px; }
+form { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.actions { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px; }
+.error { color: #b00020; }
+.info { color: #175c31; }
