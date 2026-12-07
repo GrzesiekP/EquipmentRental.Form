@@ -2,9 +2,8 @@ name: Deploy Angular App to GitHub Pages
 
 on:
   push:
-    branches:
-      - master
-      - main
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
@@ -84,7 +83,7 @@ jobs:
         run: npm ci
 
       - name: Build Angular app
-        run: npm run build -- --base-href=/
+        run: npm run build -- --base-href=/ --define="__BUILD_VERSION__='${GITHUB_SHA:0:12}'"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
