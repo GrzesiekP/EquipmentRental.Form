@@ -144,6 +144,20 @@ To deploy this application, you can use various hosting platforms:
 - **Azure Static Web Apps**: Deploy via Azure Portal or GitHub Actions
 - **AWS S3 + CloudFront**: Upload to S3 bucket and configure CloudFront distribution
 
+### Automated releases
+
+- Every push to `master` runs unit tests, builds with the `test` environment, and deploys the
+  static files to the Mikrus VPS over SSH/rsync. Nginx on the VPS must serve the configured deploy
+  directory. The test site is available at https://eqrenttest06.byst.re/.
+- Pushing a version tag such as `v1.2.3` runs the production build and deploys it to GitHub Pages.
+  Push the tag to GitHub with `git push origin v1.2.3` to start the release.
+- Configure these repository Actions secrets for the Mikrus VPS: `MIKRUS_HOST`, `MIKRUS_PORT`,
+  `MIKRUS_USER`, `MIKRUS_SSH_KEY`, `MIKRUS_KNOWN_HOSTS`, and `MIKRUS_DEPLOY_PATH`. The absolute
+  deploy path must already exist, be writable by the SSH user, and be dedicated to this test site
+  because rsync removes files there that are no longer in the build output.
+- `MIKRUS_KNOWN_HOSTS` must contain the verified SSH host key entry. For a non-default SSH port,
+  use the `[host]:port` format.
+
 ## How to Use the Form
 
 1. **Client Information**:

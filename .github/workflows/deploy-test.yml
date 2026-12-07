@@ -1,0 +1,80 @@
+name: Deploy test environment to Mikrus
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mikrus-test
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Build and deploy test app
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.22.3'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test -- --watch=false --no-progress --browsers=ChromeHeadless
+
+      - name: Build test app
+        run: npm run build -- --configuration=test --base-href=/
+
+      - name: Configure SSH
+        env:
+          MIKRUS_SSH_KEY: ${{ secrets.MIKRUS_SSH_KEY }}
+          MIKRUS_KNOWN_HOSTS: ${{ secrets.MIKRUS_KNOWN_HOSTS }}
+        run: |
+          : "${MIKRUS_SSH_KEY:?Configure the MIKRUS_SSH_KEY repository secret}"
+          : "${MIKRUS_KNOWN_HOSTS:?Configure the MIKRUS_KNOWN_HOSTS repository secret}"
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$MIKRUS_SSH_KEY" | tr -d '\r' > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$MIKRUS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Deploy to Mikrus VPS
+        env:
+          MIKRUS_HOST: ${{ secrets.MIKRUS_HOST }}
+          MIKRUS_PORT: ${{ secrets.MIKRUS_PORT }}
+          MIKRUS_USER: ${{ secrets.MIKRUS_USER }}
+          MIKRUS_DEPLOY_PATH: ${{ secrets.MIKRUS_DEPLOY_PATH }}
+        run: |
+          : "${MIKRUS_HOST:?Configure the MIKRUS_HOST repository secret}"
+          : "${MIKRUS_PORT:?Configure the MIKRUS_PORT repository secret}"
+          : "${MIKRUS_USER:?Configure the MIKRUS_USER repository secret}"
+          : "${MIKRUS_DEPLOY_PATH:?Configure the MIKRUS_DEPLOY_PATH repository secret}"
+          case "$MIKRUS_PORT" in
+            *[!0-9]*|'') echo "MIKRUS_PORT must be a number"; exit 1 ;;
+          esac
+          case "$MIKRUS_DEPLOY_PATH" in
+            /*) ;;
+            *) echo "MIKRUS_DEPLOY_PATH must be an absolute path"; exit 1 ;;
+          esac
+          DEPLOY_PATH=$(realpath -m -- "$MIKRUS_DEPLOY_PATH")
+          if [ "$DEPLOY_PATH" = "/" ]; then
+            echo "MIKRUS_DEPLOY_PATH must not resolve to the server root"
+            exit 1
+          fi
+          rsync --archive --compress --delete \
+            --rsh="ssh -p $MIKRUS_PORT -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            dist/equipment-rental-angular/browser/ \
+            "$MIKRUS_USER@$MIKRUS_HOST:$DEPLOY_PATH/"
