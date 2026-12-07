@@ -300,6 +300,10 @@ footer {
     font-size: 14px;
 }
 
+.build-version {
+    font-size: 12px;
+}
+
 /* Responsive Design */
 @media (max-width: 768px) {
     .container {
