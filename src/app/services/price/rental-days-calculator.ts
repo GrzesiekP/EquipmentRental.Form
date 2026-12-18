@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { environment } from '../../../environments/environment';
+import { SettingsService } from '../settings.service';
 
 interface RentalPeriodApiResponse {
   rentalDays: number;
@@ -14,16 +14,17 @@ interface RentalPeriodApiResponse {
 })
 export class RentalDaysCalculator {
   private readonly http = inject(HttpClient);
+  private readonly settings = inject(SettingsService);
 
   calculateRentalDays(
     start: Date,
     end: Date,
   ): Observable<{ rentalDays: number; weekendDiscount: boolean }> {
     return this.http
-      .get<RentalPeriodApiResponse>(environment.rentalPeriodCalculatorUrl, {
+      .get<RentalPeriodApiResponse>(`${this.settings.apiUrl}/data/okresWypozyczenia`, {
         params: {
-          PickupDate: toLocalIsoDate(start),
-          ReturnDate: toLocalIsoDate(end),
+          dataOdbioru: toLocalIsoDate(start),
+          dataZwrotu: toLocalIsoDate(end),
         },
       })
       .pipe(
