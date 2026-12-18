@@ -7,7 +7,7 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test --exclude=**/*.integration.spec.ts",
-    "integration-test": "ng test --include=**/*.integration.spec.ts"
+    "integration-test": "ng test --karma-config=karma.integration.conf.cjs --include=**/*.integration.spec.ts"
   },
   "prettier": {
     "printWidth": 100,
