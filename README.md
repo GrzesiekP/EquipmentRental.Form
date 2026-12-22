@@ -160,9 +160,9 @@ To deploy this application, you can use various hosting platforms:
 
 ## How to Use the Form
 
-1. **Choose Equipment**: Browse the catalog and tap **Dodaj** to add an item. Use **+**, **−**, or **Usuń** in the cart to change quantities. Notes are optional and only shown for selected items. On a phone, use the bottom **Koszyk** button to jump to the cart.
+1. **Set the Rental Period**: Select pickup and return dates and times. The cart updates the estimated cost when you change the selected equipment or dates.
 
-2. **Set the Rental Period**: Select pickup and return dates and times. The cart updates the estimated cost when you change the selected equipment or dates.
+2. **Choose Equipment**: Browse the catalog and tap **Dodaj** to add an item. Use **+**, **−**, or **Usuń** in the cart to change quantities. Notes are optional and only shown for selected items. On a phone, use the bottom **Koszyk** button to jump to the cart.
 
 3. **Request a Reservation**: Enter your contact and identity details, apply a discount code if you have one, and accept the terms. Select **Wyślij zgłoszenie** to send the request and wait for confirmation.
 

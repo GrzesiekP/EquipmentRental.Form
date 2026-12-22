@@ -72,7 +72,7 @@ a {
 .rental-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
-    grid-template-areas: "catalog cart" "dates cart" "checkout cart";
+    grid-template-areas: "dates cart" "catalog cart" "checkout cart";
     gap: 20px;
     align-items: start;
 }
@@ -377,7 +377,7 @@ footer {
 @media (max-width: 840px) {
     .rental-form {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-areas: "catalog" "cart" "dates" "checkout";
+        grid-template-areas: "dates" "catalog" "cart" "checkout";
         gap: 12px;
     }
 

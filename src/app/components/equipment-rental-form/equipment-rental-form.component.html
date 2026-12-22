@@ -3,7 +3,7 @@
     <img src="/logo.png" alt="Wypożyczalnia Kaukaz" class="header-logo">
     <div>
       <h1>Zarezerwuj sprzęt</h1>
-      <p>Wybierz sprzęt, ustaw termin i wyślij zgłoszenie. Rezerwację potwierdzimy w wiadomości.</p>
+      <p>Ustaw termin, wybierz sprzęt i podaj swoje dane. Rezerwację potwierdzimy w wiadomości.</p>
     </div>
   </header>
 
@@ -17,8 +17,63 @@
           </div>
         }
 
+        <section class="section-card dates" aria-labelledby="dates-heading">
+          <h2 id="dates-heading"><span class="step" aria-hidden="true">1</span> Ustaw termin</h2>
+          <p class="section-intro">Wybierz datę i godzinę odbioru oraz zwrotu.</p>
+          <div class="date-grid">
+            <div>
+              <h3>Odbiór</h3>
+              <div class="date-time-row">
+                <mat-form-field appearance="outline">
+                  <mat-label>Data odbioru</mat-label>
+                  <input matInput [matDatepicker]="pickupDatePicker" formControlName="pickupDate" required>
+                  <mat-datepicker-toggle matIconSuffix [for]="pickupDatePicker"></mat-datepicker-toggle>
+                  <mat-datepicker #pickupDatePicker></mat-datepicker>
+                  @if (rentalForm.get('pickupDate')?.hasError('required')) {
+                    <mat-error>Data odbioru jest wymagana</mat-error>
+                  } @else {
+                    <mat-error>Podaj poprawną datę odbioru</mat-error>
+                  }
+                </mat-form-field>
+
+                <mat-form-field appearance="outline">
+                  <mat-label>Godzina odbioru</mat-label>
+                  <input matInput [matTimepicker]="pickupTimePicker" formControlName="pickupHour" required>
+                  <mat-timepicker-toggle matIconSuffix [for]="pickupTimePicker"></mat-timepicker-toggle>
+                  <mat-timepicker #pickupTimePicker></mat-timepicker>
+                  <mat-error>Podaj poprawną godzinę odbioru</mat-error>
+                </mat-form-field>
+              </div>
+            </div>
+            <div>
+              <h3>Zwrot</h3>
+              <div class="date-time-row">
+                <mat-form-field appearance="outline">
+                  <mat-label>Data zwrotu</mat-label>
+                  <input matInput [matDatepicker]="returnDatePicker" formControlName="returnDate" required>
+                  <mat-datepicker-toggle matIconSuffix [for]="returnDatePicker"></mat-datepicker-toggle>
+                  <mat-datepicker #returnDatePicker></mat-datepicker>
+                  @if (rentalForm.get('returnDate')?.hasError('required')) {
+                    <mat-error>Data zwrotu jest wymagana</mat-error>
+                  } @else {
+                    <mat-error>Podaj poprawną datę zwrotu</mat-error>
+                  }
+                </mat-form-field>
+
+                <mat-form-field appearance="outline">
+                  <mat-label>Godzina zwrotu</mat-label>
+                  <input matInput [matTimepicker]="returnTimePicker" formControlName="returnHour" required>
+                  <mat-timepicker-toggle matIconSuffix [for]="returnTimePicker"></mat-timepicker-toggle>
+                  <mat-timepicker #returnTimePicker></mat-timepicker>
+                  <mat-error>Podaj poprawną godzinę zwrotu</mat-error>
+                </mat-form-field>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="section-card catalog" aria-labelledby="catalog-heading">
-          <h2 id="catalog-heading" #catalogHeading tabindex="-1"><span class="step" aria-hidden="true">1</span> Wybierz sprzęt</h2>
+          <h2 id="catalog-heading" #catalogHeading tabindex="-1"><span class="step" aria-hidden="true">2</span> Wybierz sprzęt</h2>
           <p class="section-intro">
             Dodaj sprzęt do koszyka. Ilość i uwagi możesz zmienić później.
             <a href="https://kaukazwypozyczalnia.pl/cennik" target="_blank" rel="noopener noreferrer">Zobacz pełny cennik</a>.
@@ -125,70 +180,15 @@
                 }
               </div>
               <button mat-flat-button type="button" class="action-button cart-next" [disabled]="isSubmitting()"
-                (click)="datesHeading.focus()">Przejdź do terminu</button>
+                (click)="checkoutHeading.focus()">Przejdź do danych klienta</button>
             }
             <button mat-button type="button" class="action-button back-to-catalog" [disabled]="isSubmitting()"
               (click)="catalogHeading.focus()">Wróć do katalogu</button>
           </section>
         </aside>
 
-        <section class="section-card dates" aria-labelledby="dates-heading">
-          <h2 id="dates-heading" #datesHeading tabindex="-1"><span class="step" aria-hidden="true">2</span> Ustaw termin</h2>
-          <p class="section-intro">Wybierz datę i godzinę odbioru oraz zwrotu.</p>
-          <div class="date-grid">
-            <div>
-              <h3>Odbiór</h3>
-              <div class="date-time-row">
-                <mat-form-field appearance="outline">
-                  <mat-label>Data odbioru</mat-label>
-                  <input matInput [matDatepicker]="pickupDatePicker" formControlName="pickupDate" required>
-                  <mat-datepicker-toggle matIconSuffix [for]="pickupDatePicker"></mat-datepicker-toggle>
-                  <mat-datepicker #pickupDatePicker></mat-datepicker>
-                  @if (rentalForm.get('pickupDate')?.hasError('required')) {
-                    <mat-error>Data odbioru jest wymagana</mat-error>
-                  } @else {
-                    <mat-error>Podaj poprawną datę odbioru</mat-error>
-                  }
-                </mat-form-field>
-
-                <mat-form-field appearance="outline">
-                  <mat-label>Godzina odbioru</mat-label>
-                  <input matInput [matTimepicker]="pickupTimePicker" formControlName="pickupHour" required>
-                  <mat-timepicker-toggle matIconSuffix [for]="pickupTimePicker"></mat-timepicker-toggle>
-                  <mat-timepicker #pickupTimePicker></mat-timepicker>
-                  <mat-error>Podaj poprawną godzinę odbioru</mat-error>
-                </mat-form-field>
-              </div>
-            </div>
-            <div>
-              <h3>Zwrot</h3>
-              <div class="date-time-row">
-                <mat-form-field appearance="outline">
-                  <mat-label>Data zwrotu</mat-label>
-                  <input matInput [matDatepicker]="returnDatePicker" formControlName="returnDate" required>
-                  <mat-datepicker-toggle matIconSuffix [for]="returnDatePicker"></mat-datepicker-toggle>
-                  <mat-datepicker #returnDatePicker></mat-datepicker>
-                  @if (rentalForm.get('returnDate')?.hasError('required')) {
-                    <mat-error>Data zwrotu jest wymagana</mat-error>
-                  } @else {
-                    <mat-error>Podaj poprawną datę zwrotu</mat-error>
-                  }
-                </mat-form-field>
-
-                <mat-form-field appearance="outline">
-                  <mat-label>Godzina zwrotu</mat-label>
-                  <input matInput [matTimepicker]="returnTimePicker" formControlName="returnHour" required>
-                  <mat-timepicker-toggle matIconSuffix [for]="returnTimePicker"></mat-timepicker-toggle>
-                  <mat-timepicker #returnTimePicker></mat-timepicker>
-                  <mat-error>Podaj poprawną godzinę zwrotu</mat-error>
-                </mat-form-field>
-              </div>
-            </div>
-          </div>
-        </section>
-
         <section class="section-card checkout" aria-labelledby="checkout-heading">
-          <h2 id="checkout-heading"><span class="step" aria-hidden="true">3</span> Dane do rezerwacji</h2>
+          <h2 id="checkout-heading" #checkoutHeading tabindex="-1"><span class="step" aria-hidden="true">3</span> Dane klienta</h2>
           <p class="section-intro">Potrzebujemy tych danych do przygotowania umowy wypożyczenia.</p>
           <div class="personal-grid">
             <div class="form-row">
