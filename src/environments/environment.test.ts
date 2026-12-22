@@ -1,6 +1,5 @@
 export const environment = {
-  production: false,
-  apiUrl: '/api',
-  equipmentConfigUrl: '/api/equipment/equipment-config',
-  rentalPeriodCalculatorUrl: 'https://zasadnyosiem.mikrus.dev/webhook-test/kaukaz/calculate-rental-period',
+  production: true,
+  apiUrl: 'https://jack250-8080.mikrus.cloud/api',
+  equipmentConfigUrl: 'https://jack250-8080.mikrus.cloud/api/equipment/equipment-config',
 };

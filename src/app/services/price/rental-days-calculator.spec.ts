@@ -1,7 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { environment } from '../../../environments/environment';
 import { RentalDaysCalculator } from './rental-days-calculator';
 
 describe('calculateRentalDays', () => {
@@ -137,10 +136,10 @@ describe('calculateRentalDays', () => {
       result = value;
     });
 
-    const request = httpMock.expectOne(req => req.url === environment.rentalPeriodCalculatorUrl);
+    const request = httpMock.expectOne(req => req.url === '/api/data/okresWypozyczenia');
     expect(request.request.method).toBe('GET');
-    expect(request.request.params.get('PickupDate')).toBe(pickupDate);
-    expect(request.request.params.get('ReturnDate')).toBe(returnDate);
+    expect(request.request.params.get('dataOdbioru')).toBe(pickupDate);
+    expect(request.request.params.get('dataZwrotu')).toBe(returnDate);
     request.flush(apiResponse);
 
     if (!result) {
