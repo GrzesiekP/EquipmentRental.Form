@@ -22,6 +22,8 @@ import { CalculatePriceRequest, CalculatePriceResponse } from '../../models/pric
 import { PromoCodeDetails } from '../../models/promo-code.model';
 
 const PROMO_CODE_PATTERN = /^[A-Za-z0-9]{10}$/;
+declare const __BUILD_VERSION__: string | undefined;
+
 const EQUIPMENT_PHOTOS: Partial<Record<EquipmentCategory, string>> = {
   [EquipmentCategory.RakiKoszykowe]: 'crampons.webp',
   [EquipmentCategory.Czekan]: 'ice-axe.webp',
@@ -67,6 +69,7 @@ function normalizeEquipmentName(value: string): string {
   ]
 })
 export class EquipmentRentalFormComponent implements OnInit {
+  readonly buildVersion = typeof __BUILD_VERSION__ === 'undefined' ? 'lokalny' : __BUILD_VERSION__;
   private fb = inject(FormBuilder);
   private formSubmissionService = inject(FormSubmissionService);
   private formStateService = inject(RentalFormStateService);

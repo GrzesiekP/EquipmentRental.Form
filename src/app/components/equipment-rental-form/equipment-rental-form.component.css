@@ -370,6 +370,10 @@ footer {
     font-size: .875rem;
 }
 
+.build-version {
+    font-size: 12px;
+}
+
 @media (max-width: 840px) {
     .rental-form {
         grid-template-columns: minmax(0, 1fr);
