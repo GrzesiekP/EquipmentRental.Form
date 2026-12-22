@@ -46,7 +46,7 @@ describe('App', () => {
     TestBed.inject(HttpTestingController).expectOne(environment.equipmentConfigUrl).flush([]);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Formularz wypożyczenia sprzętu');
+    expect(compiled.querySelector('h1')?.textContent).toContain('Zarezerwuj sprzęt');
     expect(compiled.querySelector('footer .build-version')?.textContent).toContain('Wersja: lokalny');
   });
 });
