@@ -16,6 +16,7 @@ const equipmentItems: EquipmentSetting[] = [
   { id: 'czekan', displayName: 'Czekan', category: EquipmentCategory.Czekan, pricePerDay: 10 },
   { id: 'kask', displayName: 'Kask', category: EquipmentCategory.Kask, pricePerDay: 15 },
   { id: 'lopata', displayName: 'Łopata Lawinowa', category: EquipmentCategory.LopataLawinowa, pricePerDay: 10 },
+  { id: 'tent', displayName: 'Namiot Simond Makalu T2 Evo', category: null, pricePerDay: 20 },
 ];
 
 interface RentalPeriod {
@@ -312,6 +313,14 @@ describe('EquipmentRentalFormComponent cart and checkout', () => {
 
     search('');
     expect(visibleNames()).toEqual(equipmentItems.map(item => item.displayName));
+  });
+
+  it('displays the tent photo for a tent supplied by the catalog API', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const card = Array.from(root.querySelectorAll('.product-card'))
+      .find(product => product.querySelector('h3')?.textContent === 'Namiot Simond Makalu T2 Evo');
+
+    expect(card?.querySelector('img')?.getAttribute('src')).toBe('equipment/tent.webp');
   });
 
   it('cancels a stale quote when dates change and requests a quote for the new dates', fakeAsync(() => {

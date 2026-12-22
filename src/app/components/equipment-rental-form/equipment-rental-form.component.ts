@@ -96,7 +96,9 @@ export class EquipmentRentalFormComponent implements OnInit {
       item,
       index,
       quantity,
-      photo: item.category === null ? undefined : EQUIPMENT_PHOTOS[item.category],
+      photo: item.category !== null
+        ? EQUIPMENT_PHOTOS[item.category]
+        : /^namiot\b/.test(normalizeEquipmentName(item.displayName)) ? 'tent.webp' : undefined,
     };
   }));
   readonly filteredCatalog = computed(() => {
