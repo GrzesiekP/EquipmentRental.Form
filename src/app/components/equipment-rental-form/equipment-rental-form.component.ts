@@ -24,14 +24,23 @@ import { PromoCodeDetails } from '../../models/promo-code.model';
 const PROMO_CODE_PATTERN = /^[A-Za-z0-9]{10}$/;
 declare const __BUILD_VERSION__: string | undefined;
 
-const EQUIPMENT_PHOTOS: Partial<Record<EquipmentCategory, string>> = {
+const EQUIPMENT_PHOTOS: Record<EquipmentCategory, string> = {
   [EquipmentCategory.RakiKoszykowe]: 'crampons.webp',
+  [EquipmentCategory.RakiPolautomatyczne]: 'semi-automatic-crampons.webp',
   [EquipmentCategory.Czekan]: 'ice-axe.webp',
+  [EquipmentCategory.KijkiTrekkingowe]: 'trekking-poles.webp',
   [EquipmentCategory.RaczkiTurystyczne]: 'microspikes.webp',
   [EquipmentCategory.ABCLawinowe]: 'avalanche-kit.webp',
+  [EquipmentCategory.LopataLawinowa]: 'avalanche-shovel.webp',
   [EquipmentCategory.DetektorLawinowy]: 'avalanche-transceiver.webp',
+  [EquipmentCategory.SondaLawinowa]: 'avalanche-probe.webp',
   [EquipmentCategory.ZestawViaFerrata]: 'via-ferrata-kit.webp',
+  [EquipmentCategory.Kask]: 'climbing-helmet.webp',
+  [EquipmentCategory.LonzaViaFerrata]: 'via-ferrata-lanyard.webp',
+  [EquipmentCategory.Uprzaz]: 'climbing-harness.webp',
+  [EquipmentCategory.Stuptuty]: 'hiking-gaiters.webp',
   [EquipmentCategory.NosidelkoTurystyczneDlaDzieci]: 'child-carrier.webp',
+  [EquipmentCategory.Plecak]: 'hiking-backpack.webp',
 };
 
 function normalizeEquipmentName(value: string): string {
