@@ -1,21 +1,18 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, FormArray, Validators, ReactiveFormsModule } from '@angular/forms';
+import { FormBuilder, FormGroup, FormArray, FormControl, Validators, ReactiveFormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DATE_LOCALE, MatNativeDateModule, provideNativeDateAdapter } from '@angular/material/core';
 import { MAT_TIMEPICKER_CONFIG, MatTimepickerModule } from '@angular/material/timepicker';
-import { MatTableModule } from '@angular/material/table';
 import { MatIconModule } from '@angular/material/icon';
-import { MatCardModule } from '@angular/material/card';
 import { MatCheckbox } from '@angular/material/checkbox';
-import { MatExpansionModule } from '@angular/material/expansion';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router } from '@angular/router';
-import { EMPTY, Observable, catchError, debounceTime, finalize, map, merge, of, switchMap, tap } from 'rxjs';
+import { Subject, catchError, finalize, map, merge, of, switchMap, timer } from 'rxjs';
 import { SettingsService, EquipmentCategory } from '../../services/settings.service';
 import { ReservationOtpService } from '../../services/reservation-otp.service';
 import { OtpRetryCountdown } from '../../services/otp-retry-countdown';
@@ -30,6 +27,30 @@ import { PromoCodeDetails } from '../../models/promo-code.model';
 const PROMO_CODE_PATTERN = /^[A-Za-z0-9]{10}$/;
 declare const __BUILD_VERSION__: string | undefined;
 
+const EQUIPMENT_PHOTOS: Record<EquipmentCategory, string> = {
+  [EquipmentCategory.RakiKoszykowe]: 'crampons.webp',
+  [EquipmentCategory.RakiPolautomatyczne]: 'semi-automatic-crampons.webp',
+  [EquipmentCategory.Czekan]: 'ice-axe.webp',
+  [EquipmentCategory.KijkiTrekkingowe]: 'trekking-poles.webp',
+  [EquipmentCategory.RaczkiTurystyczne]: 'microspikes.webp',
+  [EquipmentCategory.ABCLawinowe]: 'avalanche-kit.webp',
+  [EquipmentCategory.LopataLawinowa]: 'avalanche-shovel.webp',
+  [EquipmentCategory.DetektorLawinowy]: 'avalanche-transceiver.webp',
+  [EquipmentCategory.SondaLawinowa]: 'avalanche-probe.webp',
+  [EquipmentCategory.ZestawViaFerrata]: 'via-ferrata-kit.webp',
+  [EquipmentCategory.Kask]: 'climbing-helmet.webp',
+  [EquipmentCategory.LonzaViaFerrata]: 'via-ferrata-lanyard.webp',
+  [EquipmentCategory.Uprzaz]: 'climbing-harness.webp',
+  [EquipmentCategory.Stuptuty]: 'hiking-gaiters.webp',
+  [EquipmentCategory.NosidelkoTurystyczneDlaDzieci]: 'child-carrier.webp',
+  [EquipmentCategory.Plecak]: 'hiking-backpack.webp',
+};
+
+function normalizeEquipmentName(value: string): string {
+  return value.trim().toLocaleLowerCase('pl').normalize('NFD')
+    .replace(/\p{M}/gu, '').replace(/ł/g, 'l').replace(/\s+/g, ' ');
+}
+
 @Component({
   selector: 'app-equipment-rental-form',
   imports: [
@@ -41,11 +62,8 @@ declare const __BUILD_VERSION__: string | undefined;
     MatDatepickerModule,
     MatNativeDateModule,
     MatTimepickerModule,
-    MatTableModule,
     MatIconModule,
-    MatCardModule,
     MatCheckbox,
-    MatExpansionModule,
     MatProgressSpinnerModule,
   ],
   templateUrl: './equipment-rental-form.component.html',
@@ -72,7 +90,33 @@ export class EquipmentRentalFormComponent implements OnInit {
   private priceCalculationService = inject(PRICE_CALCULATION_SERVICE);
   private promoCodeService = inject(PromoCodeService);
   private destroyRef = inject(DestroyRef);
-  settings = inject(SettingsService);
+  private settings = inject(SettingsService);
+  private priceRefresh = new Subject<void>();
+  private quantities = signal<number[]>([]);
+
+  readonly catalogQuery = signal('');
+  readonly catalog = computed(() => this.quantities().map((quantity, index) => {
+    const item = this.settings.equipmentItems[index];
+    return {
+      item,
+      index,
+      quantity,
+      photo: item.category !== null
+        ? EQUIPMENT_PHOTOS[item.category]
+        : /^namiot\b/.test(normalizeEquipmentName(item.displayName)) ? 'tent.webp' : undefined,
+    };
+  }));
+  readonly filteredCatalog = computed(() => {
+    const query = normalizeEquipmentName(this.catalogQuery());
+    const catalog = this.catalog();
+    return query ? catalog.filter(({ item }) => normalizeEquipmentName(item.displayName).includes(query)) : catalog;
+  });
+  readonly cart = computed(() => this.catalog().filter(line => line.quantity > 0));
+  readonly cartQuantity = computed(() => this.cart().reduce((total, line) => total + line.quantity, 0));
+  readonly equipmentArray = new FormArray<FormGroup<{
+    quantity: FormControl<number>;
+    notes: FormControl<string>;
+  }>>([]);
 
   rentalForm!: FormGroup;
   feedbackMessage = signal('');
@@ -81,7 +125,9 @@ export class EquipmentRentalFormComponent implements OnInit {
   readonly sendRetry = new OtpRetryCountdown();
   priceResult = signal<CalculatePriceResponse | null>(null);
   isPriceLoading = signal(false);
+  priceUnavailable = signal(false);
   isEquipmentLoading = signal(true);
+  equipmentLoadFailed = signal(false);
   appliedPromoCode = signal<PromoCodeDetails | null>(null);
   isPromoCodeApplying = signal(false);
   isConsentAccepted = signal(false);
@@ -105,11 +151,11 @@ export class EquipmentRentalFormComponent implements OnInit {
       email: ['', [Validators.required, Validators.email]],
       address: ['', Validators.required],
       pickupDate: ['', Validators.required],
-      pickupHour: ['16:00', Validators.required],
+      pickupHour: [null, Validators.required],
       returnDate: ['', Validators.required],
-      returnHour: ['16:00', Validators.required],
+      returnHour: [null, Validators.required],
       promoCode: [''],
-      equipment: this.fb.array([]),
+      equipment: this.equipmentArray,
       consent: [false, Validators.requiredTrue]
     });
 
@@ -146,35 +192,26 @@ export class EquipmentRentalFormComponent implements OnInit {
     this.rentalForm.patchValue({ promoCode: applied.code }, { emitEvent: false });
   }
 
-  private loadEquipmentItems(): void {
+  loadEquipmentItems(): void {
+    this.isEquipmentLoading.set(true);
+    this.equipmentLoadFailed.set(false);
     this.settings.loadEquipmentItems()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (items) => {
-          this.replaceEquipmentControls(items.length);
+          this.equipmentArray.push(items.map(() => this.fb.nonNullable.group({
+            quantity: 0,
+            notes: '',
+          })));
+          this.syncEquipmentState();
           this.setupStateSync();
           this.isEquipmentLoading.set(false);
         },
         error: () => {
           this.isEquipmentLoading.set(false);
-          this.showFeedback('Nie udało się pobrać listy sprzętu. Odśwież stronę i spróbuj ponownie.', 'error');
+          this.equipmentLoadFailed.set(true);
         }
       });
-  }
-
-  private replaceEquipmentControls(itemsCount: number): void {
-    const equipmentControls = Array.from({ length: itemsCount }, () =>
-      this.fb.group({
-        quantity: [0, [Validators.min(0)]],
-        notes: ['']
-      })
-    );
-
-    this.rentalForm.setControl('equipment', this.fb.array(equipmentControls));
-  }
-
-  get equipmentArray(): FormArray {
-    return this.rentalForm.get('equipment') as FormArray;
   }
 
   private setDefaultDates(): void {
@@ -186,14 +223,22 @@ export class EquipmentRentalFormComponent implements OnInit {
     dayAfterTomorrow.setDate(dayAfterTomorrow.getDate() + 2);
     dayAfterTomorrow.setHours(0, 0, 0, 0);
 
+    const defaultHour = new Date();
+    defaultHour.setHours(16, 0, 0, 0);
     this.rentalForm.patchValue({
       pickupDate: tomorrow,
-      returnDate: dayAfterTomorrow
+      returnDate: dayAfterTomorrow,
+      pickupHour: defaultHour,
+      returnHour: defaultHour,
     });
   }
 
   private setupStateSync(): void {
-    this.equipmentArray.valueChanges
+    const quantityChanges = merge(...this.equipmentArray.controls.map(line =>
+      line.controls.quantity.valueChanges
+    ));
+
+    quantityChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.syncEquipmentState());
 
@@ -212,16 +257,33 @@ export class EquipmentRentalFormComponent implements OnInit {
       .subscribe(() => this.syncTimesState());
 
     merge(
-      this.equipmentArray.valueChanges,
-      this.rentalForm.get('pickupDate')!.valueChanges,
-      this.rentalForm.get('returnDate')!.valueChanges,
-      this.rentalForm.get('pickupHour')!.valueChanges,
-      this.rentalForm.get('returnHour')!.valueChanges
+      merge(
+        quantityChanges,
+        this.rentalForm.get('pickupDate')!.valueChanges,
+        this.rentalForm.get('returnDate')!.valueChanges,
+        this.rentalForm.get('pickupHour')!.valueChanges,
+        this.rentalForm.get('returnHour')!.valueChanges
+      ).pipe(map(() => 500)),
+      this.priceRefresh.pipe(map(() => 0))
     )
       .pipe(
-        debounceTime(500),
-        tap(() => this.isPriceLoading.set(true)),
-        switchMap(() => this.fetchPrice()),
+        switchMap(delay => {
+          const request = this.buildPriceRequest();
+          this.priceUnavailable.set(false);
+          if (!request) {
+            return of(null);
+          }
+
+          this.applyPriceResult(null);
+          this.isPriceLoading.set(true);
+          return (delay ? timer(delay) : of(0)).pipe(
+            switchMap(() => this.priceCalculationService.calculatePrice(request)),
+            catchError(() => {
+              this.priceUnavailable.set(true);
+              return of(null);
+            })
+          );
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(result => {
@@ -236,7 +298,7 @@ export class EquipmentRentalFormComponent implements OnInit {
           return;
         }
 
-        this.clearAppliedPromo(true);
+        this.clearAppliedPromo();
       });
   }
 
@@ -250,36 +312,34 @@ export class EquipmentRentalFormComponent implements OnInit {
     this.promoCodeService
       .resolvePromoCode(code)
       .pipe(
-        switchMap(details => {
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.isPromoCodeApplying.set(false))
+      )
+      .subscribe({
+        next: details => {
           if (!details) {
             this.showFeedback('Nieprawidłowy kod zniżkowy', 'error');
             this.restoreAppliedPromoCodeInput();
-            return EMPTY;
+            return;
           }
 
           this.appliedPromoCode.set(details);
           this.rentalForm.patchValue({ promoCode: details.code }, { emitEvent: false });
-          this.isPriceLoading.set(true);
-          return this.fetchPrice();
-        }),
-        catchError(() => {
+          this.priceRefresh.next();
+        },
+        error: () => {
           this.showFeedback('Nie udało się zweryfikować kodu zniżkowego', 'error');
           this.restoreAppliedPromoCodeInput();
-          return EMPTY;
-        }),
-        finalize(() => this.isPromoCodeApplying.set(false))
-      )
-      .subscribe(result => {
-        this.applyPriceResult(result);
+        },
       });
   }
 
   clearPromoCode(): void {
     this.rentalForm.patchValue({ promoCode: '' }, { emitEvent: false });
-    this.clearAppliedPromo(true);
+    this.clearAppliedPromo();
   }
 
-  private clearAppliedPromo(recalculate: boolean): void {
+  private clearAppliedPromo(): void {
     const applied = this.appliedPromoCode();
     if (applied) {
       this.promoCodeService.removeFromCache(applied.code);
@@ -287,20 +347,7 @@ export class EquipmentRentalFormComponent implements OnInit {
 
     this.appliedPromoCode.set(null);
 
-    if (!recalculate) {
-      return;
-    }
-
-    const request = this.buildPriceRequest();
-    if (!request) {
-      this.applyPriceResult(null);
-      return;
-    }
-
-    this.isPriceLoading.set(true);
-    this.fetchPrice().subscribe(result => {
-      this.applyPriceResult(result);
-    });
+    this.priceRefresh.next();
   }
 
   private applyPriceResult(result: CalculatePriceResponse | null): void {
@@ -313,13 +360,14 @@ export class EquipmentRentalFormComponent implements OnInit {
     const quantities = this.equipmentArray.controls.map((control, index) => ({
       displayName: this.settings.equipmentItems[index].displayName,
       category: this.settings.equipmentItems[index].category,
-      quantity: control.get('quantity')?.value ?? 0,
+      quantity: control.controls.quantity.value,
     }));
+    this.quantities.set(quantities.map(line => line.quantity));
     this.formStateService.updateEquipmentQuantities(quantities);
   }
 
   private syncDatesState(): void {
-    const { pickupDate, returnDate } = this.rentalForm.value;
+    const { pickupDate, returnDate } = this.rentalForm.getRawValue();
     this.formStateService.updateDates(
       pickupDate instanceof Date ? pickupDate : pickupDate ? new Date(pickupDate) : null,
       returnDate instanceof Date ? returnDate : returnDate ? new Date(returnDate) : null
@@ -327,39 +375,23 @@ export class EquipmentRentalFormComponent implements OnInit {
   }
 
   private syncTimesState(): void {
-    const { pickupHour, returnHour } = this.rentalForm.value;
+    const { pickupHour, returnHour } = this.rentalForm.getRawValue();
     this.formStateService.updateTimes(pickupHour ?? null, returnHour ?? null);
   }
 
-  private fetchPrice(): Observable<CalculatePriceResponse | null> {
-    const request = this.buildPriceRequest();
-    if (!request) {
-      return of(null);
-    }
-    return this.priceCalculationService.calculatePrice(request).pipe(
-      catchError(() => of(null))
-    );
-  }
-
   private buildPriceRequest(): CalculatePriceRequest | null {
-    const { pickupDate, returnDate, pickupHour, returnHour } = this.rentalForm.value;
+    const { pickupDate, returnDate, pickupHour, returnHour } = this.rentalForm.getRawValue();
     const startDate = this.combineDateAndTime(pickupDate, pickupHour);
     const endDate = this.combineDateAndTime(returnDate, returnHour);
 
-    if (!startDate || !endDate) {
+    if (!startDate || !endDate || endDate <= startDate) {
       return null;
     }
 
-    const items = this.equipmentArray.controls
-      .map((control, index) => ({
-        categoryId: this.settings.equipmentItems[index].id,
-        amount: (control.get('quantity')?.value ?? 0) as number,
-      }))
-      .filter(item => item.amount > 0 && item.categoryId !== null)
-      .map(item => ({
-        categoryId: item.categoryId,
-        amount: item.amount,
-      }));
+    const items = this.cart().map(({ item, quantity }) => ({
+      categoryId: item.id,
+      amount: quantity,
+    }));
 
     if (items.length === 0) {
       return null;
@@ -412,30 +444,35 @@ export class EquipmentRentalFormComponent implements OnInit {
     return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
   }
 
-  private formatDateInput(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
   incrementQuantity(index: number): void {
-    const control = this.equipmentArray.at(index).get('quantity');
-    if (control) {
-      control.setValue((control.value || 0) + 1);
-    }
+    const control = this.equipmentArray.at(index).controls.quantity;
+    control.setValue(control.value + 1);
   }
 
-  decrementQuantity(index: number): void {
-    const control = this.equipmentArray.at(index).get('quantity');
-    if (control && control.value > 0) {
+  decrementQuantity(index: number, cartHeading: HTMLElement): void {
+    const control = this.equipmentArray.at(index).controls.quantity;
+    if (control.value === 1) {
+      this.removeFromCart(index, cartHeading);
+    } else if (control.value > 1) {
       control.setValue(control.value - 1);
     }
   }
 
+  removeFromCart(index: number, cartHeading: HTMLElement): void {
+    this.equipmentArray.at(index).reset();
+    cartHeading.focus({ preventScroll: true });
+  }
 
   onSubmit(): void {
-    if (this.isSubmitting() || this.sendRetry.remaining()) return;
+    if (this.isSubmitting() || this.sendRetry.remaining()) {
+      return;
+    }
+
+    if (!this.cartQuantity()) {
+      this.showFeedback('Dodaj przynajmniej jedną pozycję do koszyka.', 'error');
+      return;
+    }
+
     if (this.rentalForm.invalid) {
       this.showFeedback('Proszę wypełnić wszystkie wymagane pola', 'error');
       this.markFormGroupTouched(this.rentalForm);
@@ -462,18 +499,18 @@ export class EquipmentRentalFormComponent implements OnInit {
     }
 
     const payload = this.buildReservationPayload(pickupDateTime, returnDateTime);
-    if (!payload.equipment.length) {
-      this.showFeedback('Wybierz co najmniej jeden sprzęt przed potwierdzeniem.', 'error');
-      return;
-    }
 
     const draftKey = crypto.randomUUID();
     this.isSubmitting.set(true);
+    this.rentalForm.disable({ emitEvent: false });
     this.otpService.policy().pipe(
       switchMap(policy => this.otpService.request(payload.email, draftKey).pipe(
         map(challenge => ({ challenge, policy })),
       )),
-      finalize(() => this.isSubmitting.set(false)),
+      finalize(() => {
+        this.rentalForm.enable({ emitEvent: false });
+        this.isSubmitting.set(false);
+      }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: ({ challenge, policy }) => {
@@ -510,14 +547,11 @@ export class EquipmentRentalFormComponent implements OnInit {
       email: formValue.email.trim(),
       address: formValue.address.trim(),
       pickupDate, pickupHour, returnDate, returnHour,
-      equipment: this.equipmentArray.controls.flatMap((control, index) => {
-        const quantity = control.get('quantity')?.value ?? 0;
-        return quantity > 0 ? [{
-          type: this.settings.equipmentItems[index].displayName,
-          quantity,
-          comments: control.get('notes')?.value?.trim() || null,
-        }] : [];
-      }),
+      equipment: this.cart().map(({ item, index, quantity }) => ({
+        type: item.displayName,
+        quantity,
+        comments: this.equipmentArray.at(index).controls.notes.value.trim() || null,
+      })),
       promoCode: this.appliedPromoCode()?.code ?? null,
     };
   }
