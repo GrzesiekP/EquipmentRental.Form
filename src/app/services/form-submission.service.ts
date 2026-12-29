@@ -1,22 +1,23 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
-import { ReservationPayload } from '../models/otp-reservation.model';
-import { SettingsService } from './settings.service';
+import { map, Observable } from 'rxjs';
+import { RentalFormData } from '../models/equipment-rental.model';
+import { environment } from '../../environments/environment';
 
 @Injectable({
   providedIn: 'root'
 })
 export class FormSubmissionService {
-  private http = inject(HttpClient);
-  private settings = inject(SettingsService);
+  private readonly http = inject(HttpClient);
 
-  submitReservation(data: ReservationPayload, token: string): Observable<{ submissionId: string }> {
-    return this.http.post<{ submissionId: string }>(`${this.settings.apiUrl}/price/submit-reservation`, data, {
-      headers: {
-        'Authorization': `Bearer ${token}`
-      }
-    });
+  submitReservation(data: RentalFormData): Observable<void> {
+    return this.http.post(environment.webhookUrl, data, { observe: 'response', responseType: 'text' }).pipe(
+      map(response => {
+        // Only the workflow's explicit 201 confirms that it accepted the rental period.
+        if (response.status !== 201) {
+          throw new Error('Unexpected reservation webhook response');
+        }
+      }),
+    );
   }
-
 }

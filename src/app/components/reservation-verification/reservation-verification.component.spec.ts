@@ -1,6 +1,7 @@
-import { TestBed } from '@angular/core/testing';
+import { createDraft } from '../../models/reservation-draft.fixture';
+import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ReservationVerificationComponent } from './reservation-verification.component';
 import { ReservationOtpService } from '../../services/reservation-otp.service';
 import { ReservationDraftService } from '../../services/reservation-draft.service';
@@ -9,36 +10,16 @@ import { ReservationDraft } from '../../models/otp-reservation.model';
 
 describe('ReservationVerificationComponent', () => {
   let component: ReservationVerificationComponent;
+  let fixture: ComponentFixture<ReservationVerificationComponent>;
   let otp: jasmine.SpyObj<ReservationOtpService>;
   let drafts: jasmine.SpyObj<ReservationDraftService>;
   let submission: jasmine.SpyObj<FormSubmissionService>;
   let pending: ReservationDraft;
 
   beforeEach(async () => {
-    pending = {
-      version: 1,
-      policy: {
-        codeLifetimeSeconds: 600, draftLifetimeSeconds: 1800, ticketLifetimeSeconds: 1800,
-        resendCooldownSeconds: 60, maxAttempts: 5, maxSendsPerWindow: 6,
-        sendWindowSeconds: 3600, ipRequestsPerWindow: 120, ipWindowSeconds: 60, policyCacheSeconds: 60,
-      },
-      challenge: {
-        challenge: 'first', codeExpiresAtUtc: new Date(Date.now() + 600000).toISOString(),
-        draftExpiresAtUtc: new Date(Date.now() + 1800000).toISOString(),
-      },
-      payload: {
-        items: [{ categoryId: crypto.randomUUID(), amount: 1 }],
-        startDate: '2026-12-10T10:00:00', endDate: '2026-12-11T10:00:00',
-        email: 'jan@example.com', agreementNumber: 'FORM-id', idempotencyKey: crypto.randomUUID(),
-        visibleTotalPrice: 100, visibleStartExtraFee: null, visibleEndExtraFee: null, promoCode: null,
-        customer: {
-          name: 'Jan', surname: 'Kowalski', identityNumber: '12345678901',
-          phone: '123456789', address: 'Kraków', notes: [], consentAccepted: true,
-        },
-      },
-    };
+    pending = createDraft();
     otp = jasmine.createSpyObj<ReservationOtpService>('ReservationOtpService',
-      ['policy', 'quote', 'verify', 'request', 'cancel']);
+      ['policy', 'verify', 'request', 'cancel']);
     otp.policy.and.returnValue(of(pending.policy));
     otp.verify.and.returnValue(of({ token: 'test-jwt', expiresAtUtc: pending.challenge.draftExpiresAtUtc }));
     otp.request.and.returnValue(of({ ...pending.challenge, challenge: 'second' }));
@@ -46,7 +27,7 @@ describe('ReservationVerificationComponent', () => {
     drafts = jasmine.createSpyObj<ReservationDraftService>('ReservationDraftService', ['read', 'save', 'clear']);
     drafts.read.and.returnValue(pending);
     submission = jasmine.createSpyObj<FormSubmissionService>('FormSubmissionService', ['submitReservation']);
-    submission.submitReservation.and.returnValue(of({ submissionId: 'reservation-1' }));
+    submission.submitReservation.and.returnValue(of(void 0));
 
     await TestBed.configureTestingModule({
       imports: [ReservationVerificationComponent],
@@ -56,21 +37,42 @@ describe('ReservationVerificationComponent', () => {
         { provide: ReservationDraftService, useValue: drafts },
         { provide: FormSubmissionService, useValue: submission },
       ],
-    }).overrideComponent(ReservationVerificationComponent, { set: { template: '' } }).compileComponents();
-    const fixture = TestBed.createComponent(ReservationVerificationComponent);
+    }).compileComponents();
+    fixture = TestBed.createComponent(ReservationVerificationComponent);
     component = fixture.componentInstance;
     spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
-    fixture.detectChanges();
+    fixture.autoDetectChanges();
   });
 
-  it('verifies the code, submits only with bearer credential and clears draft on success', () => {
-    component.code.setValue('12345678');
-    component.verify();
+  it('keeps the verified code valid until n8n confirms the reservation', async () => {
+    // Arrange
+    const response = new Subject<void>();
+    submission.submitReservation.and.returnValue(response);
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button[type="submit"]');
+    input.value = '01234567';
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
 
-    expect(otp.verify).toHaveBeenCalledWith('first', '12345678');
-    expect(submission.submitReservation).toHaveBeenCalledOnceWith(pending.payload, 'test-jwt');
+    // Act
+    button.click();
+    await fixture.whenStable();
+
+    // Assert
+    expect(otp.verify).toHaveBeenCalledOnceWith(pending.challenge.challenge, '01234567');
+    expect(submission.submitReservation).toHaveBeenCalledOnceWith(pending.payload);
+    expect(input.value).toBe('01234567');
+    expect(input.readOnly).toBeTrue();
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    expect(button.disabled).toBeTrue();
+    expect(drafts.clear).not.toHaveBeenCalled();
+
+    response.next();
+    response.complete();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('input')).toBeNull();
     expect(drafts.clear).toHaveBeenCalledTimes(1);
-    expect(component.submissionId()).toBe('reservation-1');
+    expect(component.sent()).toBeTrue();
   });
 
   it('does not send a reservation for an invalid OTP', () => {
@@ -93,51 +95,64 @@ describe('ReservationVerificationComponent', () => {
     expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/']);
   });
 
+  it('blocks only resending until Retry-After expires', fakeAsync(() => {
+    // Arrange
+    otp.request.and.returnValues(
+      throwError(() => ({ status: 429, headers: { get: (name: string) => name === 'Retry-After' ? '1' : null } })),
+      of({ ...pending.challenge, challenge: 'second' }),
+    );
+    component.code.setValue('01234567');
+
+    // Act
+    component.resend();
+    component.resend();
+
+    // Assert
+    expect(otp.request).toHaveBeenCalledTimes(1);
+    expect(component.sendRetry.remaining()).toBe('1 s');
+    expect(component.verifyRetry.remaining()).toBe('');
+    expect(component.code.valid).toBeTrue();
+    tick(1000);
+    expect(component.sendRetry.remaining()).toBe('');
+    component.resend();
+    expect(component.draft()?.challenge.challenge).toBe('second');
+  }));
+
   it('replaces the previous challenge when sending a new code', () => {
     component.resend();
-    expect(otp.request).toHaveBeenCalledWith(pending.payload.email, pending.payload.idempotencyKey);
+    expect(otp.request).toHaveBeenCalledWith(pending.payload.email, pending.draftKey);
     expect(drafts.save).toHaveBeenCalled();
     expect(component.draft()?.challenge.challenge).toBe('second');
   });
 
-  it('keeps the draft and allows retrying after an uncertain submission response', () => {
-    submission.submitReservation.and.returnValue(throwError(() => ({ status: 503 })));
+  it('does not repeat a submission when the webhook response is lost', () => {
+    // Arrange
+    submission.submitReservation.and.returnValue(throwError(() => ({ status: 0 })));
+    component.code.setValue('12345678');
+
+    // Act
+    component.verify();
     component.code.setValue('12345678');
     component.verify();
-    expect(drafts.clear).not.toHaveBeenCalled();
-    expect(component.error()).toContain('Nie udało się');
 
-    submission.submitReservation.and.returnValue(of({ submissionId: 'reservation-1' }));
-    component.submit();
-    expect(submission.submitReservation).toHaveBeenCalledTimes(2);
-    expect(drafts.clear).toHaveBeenCalledTimes(1);
+    // Assert
+    expect(submission.submitReservation).toHaveBeenCalledTimes(1);
+    expect(drafts.clear).not.toHaveBeenCalled();
+    expect(component.sent()).toBeFalse();
+    expect(component.error()).toContain('skontaktuj się');
   });
 
-  it('does not request a new quote when the draft was already submitted with other data', () => {
-    submission.submitReservation.and.returnValue(throwError(() => ({
-      status: 409, error: { error: 'draft_already_submitted_with_different_data' },
-    })));
+  it('distinguishes an invalid rental period from an invalid code', () => {
+    // Arrange
+    submission.submitReservation.and.returnValue(throwError(() => ({ status: 400 })));
     component.code.setValue('12345678');
+
+    // Act
     component.verify();
 
-    expect(otp.quote).not.toHaveBeenCalled();
+    // Assert
+    expect(component.error()).toContain('okres wypożyczenia');
+    expect(component.sent()).toBeFalse();
     expect(drafts.clear).not.toHaveBeenCalled();
-    expect(component.error()).toContain('już zapisany');
-  });
-
-  it('returns to OTP entry when the ticket expires after a price change', () => {
-    otp.quote.and.returnValue(of({ totalAmount: 120, startExtraFee: null, endExtraFee: null }));
-    submission.submitReservation.and.returnValues(
-      throwError(() => ({ status: 409 })),
-      throwError(() => ({ status: 403 })),
-    );
-    component.code.setValue('12345678');
-    component.verify();
-    expect(component.priceChanged()).toBeTrue();
-
-    component.submit();
-    expect(component.priceChanged()).toBeFalse();
-    expect(component.verified()).toBeFalse();
-    expect(component.error()).toContain('Poproś o nowy kod');
   });
 });

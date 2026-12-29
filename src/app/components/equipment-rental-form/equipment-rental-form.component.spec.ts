@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { provideRouter, Router } from '@angular/router';
 import { EquipmentRentalFormComponent } from './equipment-rental-form.component';
+import { createDraft } from '../../models/reservation-draft.fixture';
 import { ReservationOtpService } from '../../services/reservation-otp.service';
 import { ReservationDraftService } from '../../services/reservation-draft.service';
 import { SettingsService, EquipmentCategory, EquipmentSetting } from '../../services/settings.service';
@@ -31,13 +32,12 @@ describe('EquipmentRentalFormComponent date validation', () => {
 
   beforeEach(async () => {
     localStorage.removeItem('equipmentRental.pendingReservation.v1');
-    otpMock = jasmine.createSpyObj<ReservationOtpService>('ReservationOtpService', ['policy', 'quote', 'request']);
+    otpMock = jasmine.createSpyObj<ReservationOtpService>('ReservationOtpService', ['policy', 'request']);
     otpMock.policy.and.returnValue(of({
       codeLifetimeSeconds: 600, draftLifetimeSeconds: 1800, ticketLifetimeSeconds: 1800,
       resendCooldownSeconds: 60, maxAttempts: 5, maxSendsPerWindow: 6,
       sendWindowSeconds: 3600, ipRequestsPerWindow: 120, ipWindowSeconds: 60, policyCacheSeconds: 60,
     }));
-    otpMock.quote.and.returnValue(of({ totalAmount: 100, startExtraFee: null, endExtraFee: null }));
     otpMock.request.and.returnValue(of({
       challenge: 'test-challenge', codeExpiresAtUtc: new Date(Date.now() + 600000).toISOString(),
       draftExpiresAtUtc: new Date(Date.now() + 1800000).toISOString(),
@@ -110,9 +110,31 @@ describe('EquipmentRentalFormComponent date validation', () => {
       // Assert
       expect(otpMock.request).toHaveBeenCalledTimes(1);
       expect(draftsMock.save).toHaveBeenCalledTimes(1);
+      const { payload, draftKey } = draftsMock.save.calls.mostRecent().args[0];
+      expect(otpMock.request).toHaveBeenCalledWith(payload.email, draftKey);
+      expect(payload.equipment).toEqual([{ type: 'Czekan', quantity: 1, comments: null }]);
+      expect(payload.peselOrdId).toBe('12345678901');
+      expect(payload.pickupDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(payload.pickupHour).toMatch(/^\d{2}:\d{2}:00$/);
+      expect(payload.returnHour).toMatch(/^\d{2}:\d{2}:00$/);
       expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/potwierdzenie']);
       expect(component.feedbackMessage()).toBe('');
     });
+  });
+
+  it('prevents another OTP request during the email limit window', () => {
+    // Arrange
+    setRentalPeriod(component, validPeriods[0][1]);
+    otpMock.request.and.returnValue(throwError(() => ({ status: 429, headers: { get: () => '2045' } })));
+
+    // Act
+    component.onSubmit();
+    component.onSubmit();
+
+    // Assert
+    expect(component.sendRetry.remaining()).toBe('34 min 5 s');
+    expect(otpMock.request).toHaveBeenCalledTimes(1);
+    expect(draftsMock.save).not.toHaveBeenCalled();
   });
 
   const invalidPeriods: [string, RentalPeriod][] = [
@@ -150,7 +172,7 @@ describe('EquipmentRentalFormComponent date validation', () => {
   });
 
   it('redirects an unfinished local draft to the code screen', () => {
-    draftsMock.read.and.returnValue({ version: 1 } as ReturnType<ReservationDraftService['read']>);
+    draftsMock.read.and.returnValue(createDraft());
     component.ngOnInit();
     expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/potwierdzenie']);
   });

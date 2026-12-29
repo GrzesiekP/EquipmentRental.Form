@@ -296,9 +296,12 @@
         </div>
 
         <!-- Submit Button -->
+        @if (sendRetry.remaining(); as remaining) {
+          <p class="retry-notice">Limit wysyłek kodu. Spróbuj ponownie za <span role="timer">{{ remaining }}</span>.</p>
+        }
         <div class="form-actions">
-          <button mat-raised-button color="primary" type="submit" [disabled]="isSubmitting() || !isConsentAccepted()">
-            {{ isSubmitting() ? 'Wysyłanie kodu...' : 'Wyślij kod potwierdzający' }}
+          <button mat-raised-button color="primary" type="submit" [disabled]="isSubmitting() || !isConsentAccepted() || !!sendRetry.remaining()">
+            {{ isSubmitting() ? 'Wysyłanie kodu...' : 'Zatwierdź' }}
           </button>
         </div>
       </form>

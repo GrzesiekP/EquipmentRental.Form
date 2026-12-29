@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -11,6 +11,7 @@ import { switchMap, tap } from 'rxjs';
 import { ReservationDraft } from '../../models/otp-reservation.model';
 import { ReservationDraftService } from '../../services/reservation-draft.service';
 import { ReservationOtpService } from '../../services/reservation-otp.service';
+import { OtpRetryCountdown } from '../../services/otp-retry-countdown';
 import { FormSubmissionService } from '../../services/form-submission.service';
 
 @Component({
@@ -28,14 +29,15 @@ export class ReservationVerificationComponent implements OnInit {
   readonly code = new FormControl('', { nonNullable: true, validators: [
     Validators.required, Validators.pattern(/^\d{8}$/),
   ] });
+  readonly verificationForm = new FormGroup({ code: this.code });
   readonly draft = signal<ReservationDraft | null>(null);
   readonly busy = signal(false);
+  readonly sendRetry = new OtpRetryCountdown();
+  readonly verifyRetry = new OtpRetryCountdown();
   readonly error = signal('');
   readonly info = signal('');
-  readonly submissionId = signal('');
-  readonly priceChanged = signal(false);
-  readonly verified = signal(false);
-  private token: string | null = null;
+  readonly sent = signal(false);
+  readonly deliveryUncertain = signal(false);
 
   ngOnInit(): void {
     const draft = this.drafts.read();
@@ -52,53 +54,40 @@ export class ReservationVerificationComponent implements OnInit {
 
   verify(): void {
     const draft = this.draft();
-    if (!draft || this.busy() || this.code.invalid) {
+    if (!draft || this.busy() || this.verifyRetry.remaining() || this.deliveryUncertain() || this.code.invalid) {
       this.code.markAsTouched();
       return;
     }
     this.busy.set(true);
     this.error.set('');
-    this.otp.verify(draft.challenge.challenge, this.code.value).subscribe({
-      next: result => {
-        this.token = result.token;
-        this.verified.set(true);
-        this.code.reset();
-        this.submit();
-      },
-      error: error => {
+    this.info.set('');
+    let verified = false;
+    this.otp.verify(draft.challenge.challenge, this.code.value).pipe(
+      switchMap(() => {
+        verified = true;
+        return this.submission.submitReservation(draft.payload);
+      }),
+    ).subscribe({
+      next: () => {
         this.busy.set(false);
-        this.error.set(this.messageFor(error, 'Kod jest nieprawidłowy lub wygasł. Spróbuj ponownie.'));
-      },
-    });
-  }
-
-  submit(): void {
-    const draft = this.draft();
-    if (!draft || !this.token) return;
-    this.busy.set(true);
-    this.error.set('');
-    this.submission.submitReservation(draft.payload, this.token).subscribe({
-      next: result => {
-        this.busy.set(false);
-        this.token = null;
-        this.verified.set(false);
         this.drafts.clear();
         this.draft.set(null);
-        this.submissionId.set(result.submissionId);
+        this.sent.set(true);
+        this.code.reset();
       },
       error: (error: HttpErrorResponse) => {
         this.busy.set(false);
-        if (error.status === 409 && error.error?.error === 'draft_already_submitted_with_different_data') {
-          this.error.set('Ten szkic został już zapisany z innymi danymi. Nie wysyłaj go ponownie; skontaktuj się z obsługą, jeśli nie masz numeru zgłoszenia.');
-        } else if (error.status === 409 && !this.priceChanged()) {
-          this.refreshQuote(draft);
-        } else if (error.status === 401 || error.status === 403) {
-          this.token = null;
-          this.verified.set(false);
-          this.priceChanged.set(false);
-          this.error.set('Potwierdzenie wygasło lub zostało unieważnione. Poproś o nowy kod.');
+        if (!verified) {
+          if (!this.verifyRetry.start(error)) {
+            this.error.set(error.status === 429
+              ? 'Za dużo prób potwierdzenia kodu. Spróbuj ponownie później.'
+              : 'Kod jest nieprawidłowy lub wygasł. Spróbuj ponownie.');
+          }
+        } else if (error.status === 400) {
+          this.error.set('Nieprawidłowy okres wypożyczenia. Anuluj i popraw termin w formularzu.');
         } else {
-          this.error.set(this.messageFor(error, 'Nie udało się wysłać rezerwacji. Spróbuj ponownie.'));
+          this.deliveryUncertain.set(true);
+          this.error.set('Nie udało się potwierdzić wysyłki. Przed ponowną próbą skontaktuj się z wypożyczalnią, aby nie powielić rezerwacji.');
         }
       },
     });
@@ -106,20 +95,18 @@ export class ReservationVerificationComponent implements OnInit {
 
   resend(): void {
     const draft = this.draft();
-    if (!draft || this.busy()) return;
+    if (!draft || this.busy() || this.sendRetry.remaining()) return;
     this.busy.set(true);
     this.error.set('');
+    this.info.set('');
     this.otp.policy().pipe(
-      switchMap(policy => this.otp.request(draft.payload.email, draft.payload.idempotencyKey)
+      switchMap(policy => this.otp.request(draft.payload.email, draft.draftKey)
         .pipe(tap(challenge => {
           const updated = { ...draft, policy, challenge };
           try {
             this.drafts.save(updated);
             this.draft.set(updated);
             this.code.reset();
-            this.token = null;
-            this.verified.set(false);
-            this.priceChanged.set(false);
             this.info.set('Nowy kod został wysłany. Poprzedni kod jest nieważny.');
           } catch {
             this.error.set('Nie udało się zapisać nowego kodu w przeglądarce.');
@@ -132,7 +119,11 @@ export class ReservationVerificationComponent implements OnInit {
       next: () => this.busy.set(false),
       error: error => {
         this.busy.set(false);
-        this.error.set(this.messageFor(error, 'Nie udało się wysłać nowego kodu.'));
+        if (!this.sendRetry.start(error)) {
+          this.error.set(error.status === 429
+            ? 'Za dużo prób wysłania kodu. Spróbuj ponownie później.'
+            : 'Nie udało się wysłać nowego kodu.');
+        }
       },
     });
   }
@@ -144,8 +135,6 @@ export class ReservationVerificationComponent implements OnInit {
     this.error.set('');
     this.otp.cancel(draft.challenge.challenge).subscribe({
       next: () => {
-        this.token = null;
-        this.verified.set(false);
         this.drafts.clear();
         this.draft.set(null);
         void this.router.navigate(['/']);
@@ -157,40 +146,4 @@ export class ReservationVerificationComponent implements OnInit {
     });
   }
 
-  private refreshQuote(draft: ReservationDraft): void {
-    this.busy.set(true);
-    this.otp.quote(draft.payload).subscribe({
-      next: quote => {
-        const updated: ReservationDraft = {
-          ...draft,
-          payload: {
-            ...draft.payload,
-            visibleTotalPrice: quote.totalAmount,
-            visibleStartExtraFee: quote.startExtraFee,
-            visibleEndExtraFee: quote.endExtraFee,
-          },
-        };
-        try {
-          this.drafts.save(updated);
-          this.draft.set(updated);
-          this.priceChanged.set(true);
-          this.error.set('Cena lub warunki się zmieniły. Sprawdź nową kwotę i zatwierdź ponownie.');
-        } catch {
-          this.error.set('Nie udało się zachować zaktualizowanej wyceny.');
-        }
-        this.busy.set(false);
-      },
-      error: () => {
-        this.busy.set(false);
-        this.error.set('Nie udało się pobrać aktualnej wyceny. Spróbuj ponownie.');
-      },
-    });
-  }
-
-  private messageFor(error: HttpErrorResponse, fallback: string): string {
-    const retry = error.headers?.get('Retry-After');
-    return error.status === 429 && retry
-      ? `Limit prób. Spróbuj ponownie za ${retry} s.`
-      : fallback;
-  }
 }

@@ -1,4 +1,4 @@
-import { PriceCalculationItem } from './price-calculation.model';
+import { RentalFormData } from './equipment-rental.model';
 
 export interface OtpPolicy {
   codeLifetimeSeconds: number;
@@ -24,37 +24,10 @@ export interface OtpVerification {
   expiresAtUtc: string;
 }
 
-export interface PriceQuote {
-  totalAmount: number;
-  startExtraFee: number | null;
-  endExtraFee: number | null;
-}
-
-export interface ReservationPayload {
-  items: PriceCalculationItem[];
-  startDate: string;
-  endDate: string;
-  email: string;
-  agreementNumber: string;
-  visibleTotalPrice: number;
-  visibleStartExtraFee: number | null;
-  visibleEndExtraFee: number | null;
-  idempotencyKey: string;
-  promoCode: string | null;
-  customer: {
-    name: string;
-    surname: string;
-    identityNumber: string;
-    phone: string;
-    address: string;
-    notes: { categoryId: string; text: string }[];
-    consentAccepted: boolean;
-  };
-}
-
 export interface ReservationDraft {
-  version: 1;
-  payload: ReservationPayload;
+  version: 2;
+  draftKey: string;
+  payload: RentalFormData;
   challenge: OtpChallenge;
   policy: OtpPolicy;
 }

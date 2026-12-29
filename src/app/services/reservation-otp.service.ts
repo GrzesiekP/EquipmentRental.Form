@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, of, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { OtpChallenge, OtpPolicy, OtpVerification, PriceQuote, ReservationPayload } from '../models/otp-reservation.model';
+import { OtpChallenge, OtpPolicy, OtpVerification } from '../models/otp-reservation.model';
 
 @Injectable({ providedIn: 'root' })
 export class ReservationOtpService {
@@ -19,15 +19,6 @@ export class ReservationOtpService {
         this.cachedPolicy = { value, expiresAt: Date.now() + value.policyCacheSeconds * 1000 };
       }),
     );
-  }
-
-  quote(payload: ReservationPayload): Observable<PriceQuote> {
-    return this.http.post<PriceQuote>(`${this.baseUrl}/price/calculate`, {
-      items: payload.items,
-      startDate: payload.startDate,
-      endDate: payload.endDate,
-      promoCode: payload.promoCode,
-    });
   }
 
   request(email: string, draftKey: string): Observable<OtpChallenge> {

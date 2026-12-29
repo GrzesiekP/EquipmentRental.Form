@@ -1,5 +1,6 @@
 export const environment = {
   production: true,
+  webhookUrl: 'https://zasadnyosiem.mikrus.dev/webhook/submit-reservation',
   apiUrl: 'https://srv46-20250.wykr.es',
   equipmentConfigUrl: 'https://srv46-20250.wykr.es/equipment/equipment-config',
 };

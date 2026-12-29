@@ -1,3 +1,4 @@
+import { createDraft } from '../models/reservation-draft.fixture';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -29,23 +30,21 @@ describe('OTP and reservation API contract', () => {
     expect(attempts).toBe(5);
   });
 
-  it('sends the final reservation only to the API with an in-memory bearer token', () => {
-    const data = {
-      items: [{ categoryId: crypto.randomUUID(), amount: 1 }],
-      startDate: '2026-12-10T10:00:00', endDate: '2026-12-11T10:00:00',
-      email: 'jan@example.com', agreementNumber: 'FORM-id', idempotencyKey: crypto.randomUUID(),
-      visibleTotalPrice: 100, visibleStartExtraFee: null, visibleEndExtraFee: null, promoCode: null,
-      customer: {
-        name: 'Jan', surname: 'Kowalski', identityNumber: '12345678901',
-        phone: '123456789', address: 'Kraków',
-        notes: [{ categoryId: crypto.randomUUID(), text: 'rozmiar 42' }], consentAccepted: true,
-      },
-    };
-    submission.submitReservation(data, 'otp-jwt').subscribe(response =>
-      expect(response.submissionId).toBe('booking-id'));
-    const request = http.expectOne(`${environment.apiUrl}/price/submit-reservation`);
-    expect(request.request.headers.get('Authorization')).toBe('Bearer otp-jwt');
-    expect(request.request.body.customer.identityNumber).toBe('12345678901');
-    request.flush({ submissionId: 'booking-id' });
+  it('posts the original JSON without credentials and accepts an empty 201', () => {
+    // Arrange
+    const { payload } = createDraft();
+    const sent = jasmine.createSpy('sent');
+
+    // Act
+    submission.submitReservation(payload).subscribe(sent);
+    const request = http.expectOne(environment.webhookUrl);
+    request.flush(null, { status: 201, statusText: 'Created' });
+
+    // Assert
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.has('Authorization')).toBeFalse();
+    expect(request.request.body).toEqual(payload);
+    expect(sent).toHaveBeenCalledTimes(1);
+    http.expectNone(`${environment.apiUrl}/price/submit-reservation`);
   });
 });

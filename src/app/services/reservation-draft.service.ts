@@ -37,10 +37,10 @@ export class ReservationDraftService {
   private isValid(value: unknown): value is ReservationDraft {
     if (!value || typeof value !== 'object') return false;
     const draft = value as ReservationDraft;
-    return draft.version === 1 &&
-      typeof draft.payload?.idempotencyKey === 'string' &&
+    return draft.version === 2 &&
+      typeof draft.draftKey === 'string' &&
       typeof draft.payload?.email === 'string' &&
-      Array.isArray(draft.payload?.items) &&
+      Array.isArray(draft.payload.equipment) && draft.payload.equipment.length > 0 &&
       typeof draft.challenge?.challenge === 'string' &&
       Number.isFinite(Date.parse(draft.challenge?.draftExpiresAtUtc));
   }

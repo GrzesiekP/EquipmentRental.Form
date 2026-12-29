@@ -18,11 +18,12 @@ import { Router } from '@angular/router';
 import { EMPTY, Observable, catchError, debounceTime, finalize, map, merge, of, switchMap, tap } from 'rxjs';
 import { SettingsService, EquipmentCategory } from '../../services/settings.service';
 import { ReservationOtpService } from '../../services/reservation-otp.service';
+import { OtpRetryCountdown } from '../../services/otp-retry-countdown';
 import { ReservationDraftService } from '../../services/reservation-draft.service';
 import { RentalFormStateService } from '../../services/rental-form-state.service';
 import { PRICE_CALCULATION_SERVICE } from '../../services/price-calculation.token';
 import { PromoCodeService } from '../../services/promo-code.service';
-import { ReservationPayload } from '../../models/otp-reservation.model';
+import { RentalFormData } from '../../models/equipment-rental.model';
 import { CalculatePriceRequest, CalculatePriceResponse } from '../../models/price-calculation.model';
 import { PromoCodeDetails } from '../../models/promo-code.model';
 
@@ -77,6 +78,7 @@ export class EquipmentRentalFormComponent implements OnInit {
   feedbackMessage = signal('');
   feedbackType = signal<'success' | 'error'>('success');
   isSubmitting = signal(false);
+  readonly sendRetry = new OtpRetryCountdown();
   priceResult = signal<CalculatePriceResponse | null>(null);
   isPriceLoading = signal(false);
   isEquipmentLoading = signal(true);
@@ -433,7 +435,7 @@ export class EquipmentRentalFormComponent implements OnInit {
 
 
   onSubmit(): void {
-    if (this.isSubmitting()) return;
+    if (this.isSubmitting() || this.sendRetry.remaining()) return;
     if (this.rentalForm.invalid) {
       this.showFeedback('Proszę wypełnić wszystkie wymagane pola', 'error');
       this.markFormGroupTouched(this.rentalForm);
@@ -459,32 +461,24 @@ export class EquipmentRentalFormComponent implements OnInit {
       return;
     }
 
-    const priceRequest = this.buildPriceRequest();
-    if (!priceRequest) {
+    const payload = this.buildReservationPayload(pickupDateTime, returnDateTime);
+    if (!payload.equipment.length) {
       this.showFeedback('Wybierz co najmniej jeden sprzęt przed potwierdzeniem.', 'error');
       return;
     }
 
-    const payload = this.buildReservationPayload(priceRequest);
+    const draftKey = crypto.randomUUID();
     this.isSubmitting.set(true);
     this.otpService.policy().pipe(
-      switchMap(policy => this.otpService.quote(payload).pipe(
-        map(quote => ({ policy, quote })),
+      switchMap(policy => this.otpService.request(payload.email, draftKey).pipe(
+        map(challenge => ({ challenge, policy })),
       )),
-      switchMap(({ policy, quote }) => {
-        payload.visibleTotalPrice = quote.totalAmount;
-        payload.visibleStartExtraFee = quote.startExtraFee;
-        payload.visibleEndExtraFee = quote.endExtraFee;
-        return this.otpService.request(payload.email, payload.idempotencyKey).pipe(
-          map(challenge => ({ challenge, policy })),
-        );
-      }),
       finalize(() => this.isSubmitting.set(false)),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: ({ challenge, policy }) => {
         try {
-          this.drafts.save({ version: 1, payload, challenge, policy });
+          this.drafts.save({ version: 2, draftKey, payload, challenge, policy });
           void this.router.navigate(['/potwierdzenie']);
         } catch {
           this.showFeedback('Nie można zapisać szkicu w przeglądarce. Sprawdź ustawienia pamięci i spróbuj ponownie.', 'error');
@@ -493,37 +487,38 @@ export class EquipmentRentalFormComponent implements OnInit {
           });
         }
       },
-      error: () => this.showFeedback('Nie udało się rozpocząć potwierdzania. Spróbuj ponownie później.', 'error'),
+      error: error => {
+        if (!this.sendRetry.start(error)) {
+          this.showFeedback(error.status === 429
+            ? 'Za dużo prób wysłania kodu. Spróbuj ponownie później.'
+            : 'Nie udało się rozpocząć potwierdzania. Spróbuj ponownie później.', 'error');
+        }
+      },
     });
   }
 
-  private buildReservationPayload(request: CalculatePriceRequest): ReservationPayload {
+  private buildReservationPayload(pickup: Date, dropoff: Date): RentalFormData {
     const formValue = this.rentalForm.value;
-    const idempotencyKey = crypto.randomUUID();
+    const [pickupDate, pickupHour] = this.formatDateTimeLocal(pickup).split('T');
+    const [returnDate, returnHour] = this.formatDateTimeLocal(dropoff).split('T');
     return {
-      items: request.items,
-      startDate: request.startDate,
-      endDate: request.endDate,
+      submitDate: this.formatDateTimeLocal(new Date()).replace('T', ' '),
+      name: formValue.name.trim(),
+      surname: formValue.surname.trim(),
+      peselOrdId: formValue.peselOrdId.trim(),
+      phone: formValue.phone.trim(),
       email: formValue.email.trim(),
-      agreementNumber: `FORM-${idempotencyKey}`,
-      visibleTotalPrice: 0,
-      visibleStartExtraFee: null,
-      visibleEndExtraFee: null,
-      idempotencyKey,
+      address: formValue.address.trim(),
+      pickupDate, pickupHour, returnDate, returnHour,
+      equipment: this.equipmentArray.controls.flatMap((control, index) => {
+        const quantity = control.get('quantity')?.value ?? 0;
+        return quantity > 0 ? [{
+          type: this.settings.equipmentItems[index].displayName,
+          quantity,
+          comments: control.get('notes')?.value?.trim() || null,
+        }] : [];
+      }),
       promoCode: this.appliedPromoCode()?.code ?? null,
-      customer: {
-        name: formValue.name.trim(),
-        surname: formValue.surname.trim(),
-        identityNumber: formValue.peselOrdId.trim(),
-        phone: formValue.phone.trim(),
-        address: formValue.address.trim(),
-        notes: request.items.flatMap(item => {
-          const index = this.settings.equipmentItems.findIndex(setting => setting.id === item.categoryId);
-          const text = this.equipmentArray.at(index)?.get('notes')?.value?.trim();
-          return text ? [{ categoryId: item.categoryId, text }] : [];
-        }),
-        consentAccepted: formValue.consent === true,
-      },
     };
   }
 

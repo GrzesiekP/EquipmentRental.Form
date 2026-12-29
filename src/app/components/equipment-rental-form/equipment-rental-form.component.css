@@ -278,6 +278,12 @@ h3 {
 }
 
 /* Submit Button */
+.retry-notice {
+    text-align: center;
+    color: #b00020;
+    font-variant-numeric: tabular-nums;
+}
+
 .form-actions {
     display: flex;
     justify-content: center;
