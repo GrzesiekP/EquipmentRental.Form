@@ -1,8 +1,11 @@
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { Subject, of } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
+import { provideRouter, Router } from '@angular/router';
 import { EquipmentRentalFormComponent } from './equipment-rental-form.component';
-import { FormSubmissionService } from '../../services/form-submission.service';
+import { createDraft } from '../../models/reservation-draft.fixture';
+import { ReservationOtpService } from '../../services/reservation-otp.service';
+import { ReservationDraftService } from '../../services/reservation-draft.service';
 import { SettingsService, EquipmentCategory, EquipmentSetting } from '../../services/settings.service';
 import { PRICE_CALCULATION_SERVICE } from '../../services/price-calculation.token';
 import { PromoCodeService } from '../../services/promo-code.service';
@@ -28,24 +31,31 @@ interface RentalPeriod {
 
 describe('EquipmentRentalFormComponent date validation', () => {
   let component: EquipmentRentalFormComponent;
-  let formSubmissionServiceMock: jasmine.SpyObj<FormSubmissionService>;
+  let otpMock: jasmine.SpyObj<ReservationOtpService>;
+  let draftsMock: jasmine.SpyObj<ReservationDraftService>;
 
   beforeEach(async () => {
-    formSubmissionServiceMock = jasmine.createSpyObj<FormSubmissionService>(
-      'FormSubmissionService',
-      ['submitForm', 'formatSubmitDate', 'formatTime'],
-    );
-    formSubmissionServiceMock.submitForm.and.returnValue(of({}));
-    formSubmissionServiceMock.formatSubmitDate.and.returnValue('2026-08-30 12:00:00');
-    formSubmissionServiceMock.formatTime.and.callFake((time: string | Date) =>
-      typeof time === 'string' ? `${time}:00` : '16:00:00',
-    );
+    localStorage.removeItem('equipmentRental.pendingReservation.v1');
+    otpMock = jasmine.createSpyObj<ReservationOtpService>('ReservationOtpService', ['policy', 'request']);
+    otpMock.policy.and.returnValue(of({
+      codeLifetimeSeconds: 600, draftLifetimeSeconds: 1800, ticketLifetimeSeconds: 1800,
+      resendCooldownSeconds: 60, maxAttempts: 5, maxSendsPerWindow: 6,
+      sendWindowSeconds: 3600, ipRequestsPerWindow: 120, ipWindowSeconds: 60, policyCacheSeconds: 60,
+    }));
+    otpMock.request.and.returnValue(of({
+      challenge: 'test-challenge', codeExpiresAtUtc: new Date(Date.now() + 600000).toISOString(),
+      draftExpiresAtUtc: new Date(Date.now() + 1800000).toISOString(),
+    }));
+    draftsMock = jasmine.createSpyObj<ReservationDraftService>('ReservationDraftService', ['read', 'save']);
+    draftsMock.read.and.returnValue(null);
 
     await TestBed.configureTestingModule({
       imports: [EquipmentRentalFormComponent],
       providers: [
         RentalFormStateService,
-        { provide: FormSubmissionService, useValue: formSubmissionServiceMock },
+        provideRouter([]),
+        { provide: ReservationOtpService, useValue: otpMock },
+        { provide: ReservationDraftService, useValue: draftsMock },
         {
           provide: SettingsService,
           useValue: {
@@ -68,6 +78,7 @@ describe('EquipmentRentalFormComponent date validation', () => {
 
     const fixture = TestBed.createComponent(EquipmentRentalFormComponent);
     component = fixture.componentInstance;
+    spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture.detectChanges();
     fillRequiredPersonalFields(component);
     component.incrementQuantity(0);
@@ -93,7 +104,7 @@ describe('EquipmentRentalFormComponent date validation', () => {
   ];
 
   validPeriods.forEach(([condition, period]) => {
-    it(`onSubmit_SubmitsForm_WhenReturnDateTimeIsAfterPickupDateTime and ${condition}`, () => {
+    it(`onSubmit_StartsEmailVerification_WhenReturnDateTimeIsAfterPickupDateTime and ${condition}`, () => {
       // Arrange
       setRentalPeriod(component, period);
 
@@ -101,10 +112,33 @@ describe('EquipmentRentalFormComponent date validation', () => {
       component.onSubmit();
 
       // Assert
-      expect(formSubmissionServiceMock.submitForm).toHaveBeenCalledTimes(1);
+      expect(otpMock.request).toHaveBeenCalledTimes(1);
+      expect(draftsMock.save).toHaveBeenCalledTimes(1);
+      const { payload, draftKey } = draftsMock.save.calls.mostRecent().args[0];
+      expect(otpMock.request).toHaveBeenCalledWith(payload.email, draftKey);
+      expect(payload.equipment).toEqual([{ type: 'Czekan', quantity: 1, comments: null }]);
+      expect(payload.peselOrdId).toBe('12345678901');
+      expect(payload.pickupDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(payload.pickupHour).toMatch(/^\d{2}:\d{2}:00$/);
+      expect(payload.returnHour).toMatch(/^\d{2}:\d{2}:00$/);
+      expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/potwierdzenie']);
       expect(component.feedbackMessage()).toBe('');
-      expect(component.showSuccess()).toBeTrue();
     });
+  });
+
+  it('prevents another OTP request during the email limit window', () => {
+    // Arrange
+    setRentalPeriod(component, validPeriods[0][1]);
+    otpMock.request.and.returnValue(throwError(() => ({ status: 429, headers: { get: () => '2045' } })));
+
+    // Act
+    component.onSubmit();
+    component.onSubmit();
+
+    // Assert
+    expect(component.sendRetry.remaining()).toBe('34 min 5 s');
+    expect(otpMock.request).toHaveBeenCalledTimes(1);
+    expect(draftsMock.save).not.toHaveBeenCalled();
   });
 
   const invalidPeriods: [string, RentalPeriod][] = [
@@ -135,11 +169,16 @@ describe('EquipmentRentalFormComponent date validation', () => {
       component.onSubmit();
 
       // Assert
-      expect(formSubmissionServiceMock.submitForm).not.toHaveBeenCalled();
+      expect(otpMock.request).not.toHaveBeenCalled();
       expect(component.feedbackMessage()).toBe(RETURN_DATE_ERROR);
       expect(component.feedbackType()).toBe('error');
-      expect(component.showSuccess()).toBeFalse();
     });
+  });
+
+  it('redirects an unfinished local draft to the code screen', () => {
+    draftsMock.read.and.returnValue(createDraft());
+    component.ngOnInit();
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/potwierdzenie']);
   });
 
   it('onSubmit_DoesNotSubmit_WhenConsentIsNotSelected', () => {
@@ -156,8 +195,7 @@ describe('EquipmentRentalFormComponent date validation', () => {
     component.onSubmit();
 
     // Assert
-    expect(formSubmissionServiceMock.submitForm).not.toHaveBeenCalled();
-    expect(component.showSuccess()).toBeFalse();
+    expect(otpMock.request).not.toHaveBeenCalled();
     expect(component.isConsentAccepted()).toBeFalse();
   });
 
@@ -174,36 +212,36 @@ describe('EquipmentRentalFormComponent date validation', () => {
     component.onSubmit();
 
     // Assert
-    expect(formSubmissionServiceMock.submitForm).not.toHaveBeenCalled();
+    expect(otpMock.request).not.toHaveBeenCalled();
     expect(component.feedbackMessage()).toBe(PAST_PICKUP_ERROR);
-    expect(component.showSuccess()).toBeFalse();
   });
 });
 
 describe('EquipmentRentalFormComponent cart and checkout', () => {
   let component: EquipmentRentalFormComponent;
   let fixture: ReturnType<typeof TestBed.createComponent<EquipmentRentalFormComponent>>;
-  let submitForm: jasmine.Spy;
+  let saveDraft: jasmine.Spy;
   let calculatePrice: jasmine.Spy<(request: CalculatePriceRequest) => Subject<CalculatePriceResponse>>;
   let priceResponse: Subject<CalculatePriceResponse>;
 
   beforeEach(async () => {
-    submitForm = jasmine.createSpy('submitForm').and.returnValue(of({}));
+    saveDraft = jasmine.createSpy('saveDraft');
     priceResponse = new Subject<CalculatePriceResponse>();
     calculatePrice = jasmine.createSpy('calculatePrice').and.returnValue(priceResponse);
     await TestBed.configureTestingModule({
       imports: [EquipmentRentalFormComponent],
       providers: [
         provideNoopAnimations(),
+        provideRouter([]),
         RentalFormStateService,
         {
-          provide: FormSubmissionService,
+          provide: ReservationDraftService,
           useValue: {
-            submitForm,
-            formatSubmitDate: () => '2026-08-30 12:00:00',
-            formatTime: (time: string | Date) => (typeof time === 'string' ? `${time}:00` : '16:00:00'),
+            read: () => null,
+            save: saveDraft,
           },
         },
+        { provide: ReservationOtpService, useValue: { policy: () => of({}), request: () => of(createDraft().challenge) } },
         {
           provide: SettingsService,
           useValue: {
@@ -224,6 +262,7 @@ describe('EquipmentRentalFormComponent cart and checkout', () => {
 
     fixture = TestBed.createComponent(EquipmentRentalFormComponent);
     component = fixture.componentInstance;
+    spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture.detectChanges();
   });
 
@@ -248,7 +287,7 @@ describe('EquipmentRentalFormComponent cart and checkout', () => {
     expect(component.isConsentAccepted()).toBeTrue();
   });
 
-  it('updates the visible cart and submits only the selected equipment with its notes', () => {
+  it('updates the visible cart and saves an OTP draft with only the selected equipment with its notes', () => {
     const root: HTMLElement = fixture.nativeElement;
     const click = (label: string) => {
       root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
@@ -276,7 +315,9 @@ describe('EquipmentRentalFormComponent cart and checkout', () => {
     fixture.detectChanges();
     submitButtonElement(fixture).click();
 
-    expect(submitForm).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/potwierdzenie']);
+    expect(saveDraft.calls.mostRecent().args[0].payload).toEqual(jasmine.objectContaining({
       equipment: [{ type: 'Kask', quantity: 2, comments: 'rozmiar M' }],
     }));
   });
@@ -286,7 +327,7 @@ describe('EquipmentRentalFormComponent cart and checkout', () => {
     fixture.detectChanges();
     submitButtonElement(fixture).click();
 
-    expect(submitForm).not.toHaveBeenCalled();
+    expect(saveDraft).not.toHaveBeenCalled();
     expect(component.feedbackMessage()).toContain('Dodaj przynajmniej jedną pozycję');
   });
 

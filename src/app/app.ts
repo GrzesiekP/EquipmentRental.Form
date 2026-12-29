@@ -1,9 +1,9 @@
 import { Component } from '@angular/core';
-import { EquipmentRentalFormComponent } from './components/equipment-rental-form/equipment-rental-form.component';
+import { RouterOutlet } from '@angular/router';
 
 @Component({
   selector: 'app-root',
-  imports: [EquipmentRentalFormComponent],
+  imports: [RouterOutlet],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })

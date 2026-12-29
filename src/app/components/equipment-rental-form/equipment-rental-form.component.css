@@ -82,7 +82,7 @@ a {
 .dates { grid-area: dates; }
 .checkout { grid-area: checkout; }
 
-.section-card, .success-card {
+.section-card {
     min-width: 0;
     padding: clamp(14px, 3vw, 24px);
     background: #fff;
@@ -351,17 +351,8 @@ a {
     background: rgb(255 255 255 / 90%);
 }
 
-.success-card, footer {
+footer {
     text-align: center;
-}
-
-.success-card h2 {
-    margin-bottom: 12px;
-}
-
-.success-icon {
-    color: var(--accent);
-    vertical-align: middle;
 }
 
 footer {

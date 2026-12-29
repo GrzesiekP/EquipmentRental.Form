@@ -11,13 +11,16 @@ import { MAT_TIMEPICKER_CONFIG, MatTimepickerModule } from '@angular/material/ti
 import { MatIconModule } from '@angular/material/icon';
 import { MatCheckbox } from '@angular/material/checkbox';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { Router } from '@angular/router';
 import { Subject, catchError, finalize, map, merge, of, switchMap, timer } from 'rxjs';
-import { EquipmentCategory, SettingsService } from '../../services/settings.service';
-import { FormSubmissionService } from '../../services/form-submission.service';
+import { SettingsService, EquipmentCategory } from '../../services/settings.service';
+import { ReservationOtpService } from '../../services/reservation-otp.service';
+import { OtpRetryCountdown } from '../../services/otp-retry-countdown';
+import { ReservationDraftService } from '../../services/reservation-draft.service';
 import { RentalFormStateService } from '../../services/rental-form-state.service';
 import { PRICE_CALCULATION_SERVICE } from '../../services/price-calculation.token';
 import { PromoCodeService } from '../../services/promo-code.service';
-import { RentalFormData, EquipmentItem } from '../../models/equipment-rental.model';
+import { RentalFormData } from '../../models/equipment-rental.model';
 import { CalculatePriceRequest, CalculatePriceResponse } from '../../models/price-calculation.model';
 import { PromoCodeDetails } from '../../models/promo-code.model';
 
@@ -80,7 +83,9 @@ function normalizeEquipmentName(value: string): string {
 export class EquipmentRentalFormComponent implements OnInit {
   readonly buildVersion = typeof __BUILD_VERSION__ === 'undefined' ? 'lokalny' : __BUILD_VERSION__;
   private fb = inject(FormBuilder);
-  private formSubmissionService = inject(FormSubmissionService);
+  private readonly otpService = inject(ReservationOtpService);
+  private readonly drafts = inject(ReservationDraftService);
+  private readonly router = inject(Router);
   private formStateService = inject(RentalFormStateService);
   private priceCalculationService = inject(PRICE_CALCULATION_SERVICE);
   private promoCodeService = inject(PromoCodeService);
@@ -114,10 +119,10 @@ export class EquipmentRentalFormComponent implements OnInit {
   }>>([]);
 
   rentalForm!: FormGroup;
-  showSuccess = signal(false);
   feedbackMessage = signal('');
   feedbackType = signal<'success' | 'error'>('success');
   isSubmitting = signal(false);
+  readonly sendRetry = new OtpRetryCountdown();
   priceResult = signal<CalculatePriceResponse | null>(null);
   isPriceLoading = signal(false);
   priceUnavailable = signal(false);
@@ -129,6 +134,10 @@ export class EquipmentRentalFormComponent implements OnInit {
 
   ngOnInit(): void {
     this.initializeForm();
+    if (this.drafts.read()) {
+      void this.router.navigate(['/potwierdzenie']);
+      return;
+    }
     this.setDefaultDates();
     this.loadEquipmentItems();
   }
@@ -435,13 +444,6 @@ export class EquipmentRentalFormComponent implements OnInit {
     return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
   }
 
-  private formatDateInput(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
   incrementQuantity(index: number): void {
     const control = this.equipmentArray.at(index).controls.quantity;
     control.setValue(control.value + 1);
@@ -462,7 +464,7 @@ export class EquipmentRentalFormComponent implements OnInit {
   }
 
   onSubmit(): void {
-    if (this.isSubmitting()) {
+    if (this.isSubmitting() || this.sendRetry.remaining()) {
       return;
     }
 
@@ -496,55 +498,60 @@ export class EquipmentRentalFormComponent implements OnInit {
       return;
     }
 
-    this.isSubmitting.set(true);
-    const formData = this.collectFormData();
-    this.rentalForm.disable({ emitEvent: false });
+    const payload = this.buildReservationPayload(pickupDateTime, returnDateTime);
 
-    this.formSubmissionService.submitForm(formData).subscribe({
-      next: () => {
-        this.isSubmitting.set(false);
+    const draftKey = crypto.randomUUID();
+    this.isSubmitting.set(true);
+    this.rentalForm.disable({ emitEvent: false });
+    this.otpService.policy().pipe(
+      switchMap(policy => this.otpService.request(payload.email, draftKey).pipe(
+        map(challenge => ({ challenge, policy })),
+      )),
+      finalize(() => {
         this.rentalForm.enable({ emitEvent: false });
-        this.showSuccess.set(true);
+        this.isSubmitting.set(false);
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: ({ challenge, policy }) => {
+        try {
+          this.drafts.save({ version: 2, draftKey, payload, challenge, policy });
+          void this.router.navigate(['/potwierdzenie']);
+        } catch {
+          this.showFeedback('Nie można zapisać szkicu w przeglądarce. Sprawdź ustawienia pamięci i spróbuj ponownie.', 'error');
+          this.otpService.cancel(challenge.challenge).subscribe({
+            error: () => this.showFeedback('Nie udało się unieważnić kodu; wygaśnie automatycznie.', 'error'),
+          });
+        }
       },
-      error: (error) => {
-        this.isSubmitting.set(false);
-        this.rentalForm.enable({ emitEvent: false });
-        console.error('Submission error:', error);
-        this.showFeedback('Wystąpił błąd podczas wysyłania formularza. Spróbuj ponownie.', 'error');
-      }
+      error: error => {
+        if (!this.sendRetry.start(error)) {
+          this.showFeedback(error.status === 429
+            ? 'Za dużo prób wysłania kodu. Spróbuj ponownie później.'
+            : 'Nie udało się rozpocząć potwierdzania. Spróbuj ponownie później.', 'error');
+        }
+      },
     });
   }
 
-  private collectFormData(): RentalFormData {
+  private buildReservationPayload(pickup: Date, dropoff: Date): RentalFormData {
     const formValue = this.rentalForm.value;
-    const equipment: EquipmentItem[] = this.cart().map(({ item, index, quantity }) => ({
-      type: item.displayName,
-      quantity,
-      comments: this.equipmentArray.at(index).controls.notes.value.trim() || null,
-    }));
-
-    // Format dates from Date objects to strings
-    const pickupDate = formValue.pickupDate instanceof Date
-      ? this.formatDateInput(formValue.pickupDate)
-      : formValue.pickupDate;
-
-    const returnDate = formValue.returnDate instanceof Date
-      ? this.formatDateInput(formValue.returnDate)
-      : formValue.returnDate;
-
+    const [pickupDate, pickupHour] = this.formatDateTimeLocal(pickup).split('T');
+    const [returnDate, returnHour] = this.formatDateTimeLocal(dropoff).split('T');
     return {
-      submitDate: this.formSubmissionService.formatSubmitDate(new Date()),
+      submitDate: this.formatDateTimeLocal(new Date()).replace('T', ' '),
       name: formValue.name.trim(),
       surname: formValue.surname.trim(),
       peselOrdId: formValue.peselOrdId.trim(),
       phone: formValue.phone.trim(),
       email: formValue.email.trim(),
       address: formValue.address.trim(),
-      pickupDate: pickupDate,
-      returnDate: returnDate,
-      pickupHour: this.formSubmissionService.formatTime(formValue.pickupHour),
-      returnHour: this.formSubmissionService.formatTime(formValue.returnHour),
-      equipment: equipment,
+      pickupDate, pickupHour, returnDate, returnHour,
+      equipment: this.cart().map(({ item, index, quantity }) => ({
+        type: item.displayName,
+        quantity,
+        comments: this.equipmentArray.at(index).controls.notes.value.trim() || null,
+      })),
       promoCode: this.appliedPromoCode()?.code ?? null,
     };
   }

@@ -2,6 +2,17 @@
 
 A modern, responsive Angular web application for managing equipment rental requests. This application provides an intuitive interface for users to submit rental requests with automatic date validation and formatted output.
 
+## Rezerwacja z potwierdzeniem e-maila
+
+API obsługuje OTP. Po poprawnej weryfikacji przeglądarka wysyła `RentalFormData` bezpośrednio do webhooka `submit-reservation` w n8n, bez JWT i kodu. Formularz nie zapisuje rezerwacji w API. Publiczny webhook nie sprawdza OTP — ten warunek obowiązuje tylko w interfejsie.
+
+- Niedokończony szkic (z danymi osobowymi) jest przechowywany lokalnie w `localStorage` do terminu zwróconego przez API. Wejście na formularz z ważnym szkicem kieruje na ekran OTP. Nie korzystaj z funkcji na współdzielonym urządzeniu, jeśli inni nie powinni zobaczyć szkicu.
+- Kod i JWT **nie** trafiają do `localStorage`. Po odświeżeniu po zweryfikowaniu kodu można poprosić o nowy kod; backend egzekwuje odstęp pomiędzy wysyłkami.
+- Anulowanie unieważnia próbę OTP na backendzie, a szkic lokalny jest usuwany dopiero po potwierdzonym sukcesie anulowania. Po zapisie rezerwacji można zacząć nowy szkic z nowym OTP.
+- `environment.production.ts` wskazuje publiczny adres HTTPS API na mikr.usie. Produkcyjne API musi mieć migracje bazy i działający webhook wysyłki OTP **przed** wdrożeniem tego formularza. Należy potwierdzić dostępność `/#/potwierdzenie` i skonfigurować retencję danych osobowych w bazie.
+- `201` bez treści oznacza przyjęcie zgłoszenia przez workflow, nie potwierdzenie dostępności sprzętu. `400` oznacza nieprawidłowy okres. Nie ponawiaj automatycznie żądania po utracie odpowiedzi — workflow może już przetwarzać zgłoszenie.
+- Lokalnie `/api` i `/n8n` korzystają z proxy. Lokalnie i na produkcji `submit-reservation` uruchamia opublikowany workflow z rzeczywistymi skutkami. Tylko w konfiguracji `test` włącz **Listen for test event** przed zatwierdzeniem kodu. Wysyłka samego kodu OTP korzysta z osobnego workflow `reservation-otp`.
+
 ## Features
 
 - **Responsive Design**: Works seamlessly on desktop, tablet, and mobile devices
@@ -61,7 +72,7 @@ EquipmentRental.Form/
 
 ### Prerequisites
 
-- Node.js 22.22.3 (used in CI)
+- Node.js 22.22.3 or later (22.x), or 24.15.0 or later
 - npm 10.x or later
 
 > **Important**: If you have the old deprecated `angular-cli` package installed globally, you may encounter build errors. This project uses the modern `@angular/cli` which is included in the project dependencies. Always use `npm run build` instead of running `ng build` directly.
